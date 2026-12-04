@@ -25,8 +25,9 @@
 
 #define YT8521_REG_SPACE_SELECT_REG		0xa000
 #define YT8521_RSSR_SPACE_MASK			GENMASK(1, 0)
-#define YT8521_RSSR_FIBER_SPACE			0x1
-#define YT8521_RSSR_UTP_SPACE			0x2
+/* YT8821 maps UTP to space 0x0 and SerDes/Fiber to space 0x2 (unlike YT8521) */
+#define YT8521_RSSR_UTP_SPACE			0x0
+#define YT8521_RSSR_FIBER_SPACE			0x2
 
 #define YT8521_CHIP_CONFIG_REG			0xa001
 #define YT8521_CCR_SW_RST			BIT(15)
@@ -473,9 +474,7 @@ static int yt8821_config_init(struct phy_device *phydev)
 	int ret;
 	u16 set;
 
-	if (phydev->interface == PHY_INTERFACE_MODE_2500BASEX)
-		mode = YT8821_CHIP_MODE_FORCE_BX2500;
-
+	/* Keep auto 2500BASE-X/SGMII switching; phydev->interface is updated dynamically */
 	set = FIELD_PREP(YT8521_CCR_MODE_SEL_MASK, mode);
 	ret = ytphy_modify_ext_with_lock(phydev, YT8521_CHIP_CONFIG_REG,
 					 YT8521_CCR_MODE_SEL_MASK, set);
@@ -690,7 +689,7 @@ static ssize_t autoneg_show_speed(struct kobject *kobj, struct kobj_attribute *a
 			break;
 		case 100:
 			enabled = linkmode_test_bit(ETHTOOL_LINK_MODE_100baseT_Full_BIT, g_yt8821_phydev->advertising) ||
-			          linkmode_test_bit(ETHTOOL_LINK_MODE_1000baseT_Half_BIT, g_yt8821_phydev->advertising);
+			          linkmode_test_bit(ETHTOOL_LINK_MODE_100baseT_Half_BIT, g_yt8821_phydev->advertising);
 			break;
 		case 1000:
 			enabled = linkmode_test_bit(ETHTOOL_LINK_MODE_1000baseT_Full_BIT, g_yt8821_phydev->advertising) ||
