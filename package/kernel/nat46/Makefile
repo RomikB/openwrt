@@ -11,9 +11,9 @@ ifeq ($(call kernel_patchver_eq,5.4),1)
   PATCH_DIR:=./patches-5.4
 else
   # Upstream OpenWrt 25 version for kernels 6.x
-  PKG_SOURCE_DATE:=2025-04-23
-  PKG_SOURCE_VERSION:=04923c51039e8ca270c6f1dde3f04f3b36958089
-  PKG_MIRROR_HASH:=35d7987eed7f05e5f7d1d2e111a8c9f5d019ccf11eb839dfe0bd2e2c46b6199a
+  PKG_SOURCE_DATE:=2025-11-04
+  PKG_SOURCE_VERSION:=adb2f72e6fb81ee11b54513d384b68e3c3d93464
+  PKG_MIRROR_HASH:=5d5c14bbb700490a9357c2c8baffd52615f3b572f82eb2fcbfc530bd23f2cdc3
   PATCH_DIR:=./patches
 endif
 
