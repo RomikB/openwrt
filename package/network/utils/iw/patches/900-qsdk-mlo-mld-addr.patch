@@ -1,0 +1,105 @@
+--- a/interface.c	2026-12-05 18:25:47.565200519 +0000
++++ b/interface.c	2026-12-05 18:25:47.565231415 +0000
+@@ -270,10 +270,13 @@
+ {
+ 	char *name;
+ 	char *mesh_id = NULL;
++	char *mld_iface = NULL;
+ 	enum nl80211_iftype type;
+ 	int tpset;
+ 	unsigned char mac_addr[ETH_ALEN];
++	unsigned char mld_addr[ETH_ALEN];
+ 	int found_mac = 0;
++	int found_mld_addr = 0;
+ 
+ 	if (argc < 1)
+ 		return 1;
+@@ -333,6 +336,26 @@
+ 			}
+ 			argc--;
+ 			argv++;
++		} else if (strcmp(argv[0], "mld_addr") == 0) {
++			argc--;
++			argv++;
++			if (!argc || mac_addr_a2n(mld_addr, argv[0])) {
++				fprintf(stderr, "Invalid MLD MAC address\n");
++				return 2;
++			}
++			argc--;
++			argv++;
++			found_mld_addr = 1;
++			goto try_another;
++		} else if (strcmp(argv[0], "mld_iface") == 0) {
++			argc--;
++			argv++;
++			if (!argc)
++				return 1;
++			mld_iface = argv[0];
++			argc--;
++			argv++;
++			goto try_another;
+ 		} else {
+ 			return 1;
+ 		}
+@@ -341,25 +364,34 @@
+ 	if (argc)
+ 		return 1;
+ 
++	if (found_mld_addr && mld_iface) {
++		fprintf(stderr, "Both MLD mac & iface name should not be given\n");
++		return 2;
++	}
++
+ 	NLA_PUT_STRING(msg, NL80211_ATTR_IFNAME, name);
+ 	NLA_PUT_U32(msg, NL80211_ATTR_IFTYPE, type);
+ 	if (mesh_id)
+ 		NLA_PUT(msg, NL80211_ATTR_MESH_ID, strlen(mesh_id), mesh_id);
+ 	if (found_mac)
+ 		NLA_PUT(msg, NL80211_ATTR_MAC, ETH_ALEN, mac_addr);
++	if (found_mld_addr)
++		NLA_PUT(msg, NL80211_ATTR_MLD_MAC, ETH_ALEN, mld_addr);
++	if (mld_iface)
++		NLA_PUT_STRING(msg, NL80211_ATTR_MLD_REFERENCE, mld_iface);
+ 
+ 	return 0;
+  nla_put_failure:
+ 	return -ENOBUFS;
+ }
+-COMMAND(interface, add, "<name> type <type> [mesh_id <meshid>] [4addr on|off] [flags <flag>*] [addr <mac-addr>] [radios all|<id>[,<id>...]]",
++COMMAND(interface, add, "<name> type <type> [mesh_id <meshid>] [4addr on|off] [flags <flag>*] [addr <mac-addr>] [radios all|<id>[,<id>...]] [mld_addr <mac-addr>] [mld_iface <name>]",
+ 	NL80211_CMD_NEW_INTERFACE, 0, CIB_PHY, handle_interface_add,
+ 	"Add a new virtual interface with the given configuration.\n"
+ 	IFACE_TYPES "\n\n"
+ 	"The flags are only used for monitor interfaces, valid flags are:\n"
+ 	VALID_FLAGS "\n\n"
+ 	"The mesh_id is used only for mesh mode.");
+-COMMAND(interface, add, "<name> type <type> [mesh_id <meshid>] [4addr on|off] [flags <flag>*] [addr <mac-addr>] [radios all|<id>[,<id>...]]",
++COMMAND(interface, add, "<name> type <type> [mesh_id <meshid>] [4addr on|off] [flags <flag>*] [addr <mac-addr>] [radios all|<id>[,<id>...]] [mld_addr <mac-addr>] [mld_iface <name>]",
+ 	NL80211_CMD_NEW_INTERFACE, 0, CIB_NETDEV, handle_interface_add, NULL);
+ 
+ static int handle_interface_del(struct nl80211_state *state,
+@@ -478,6 +510,11 @@
+ 		mac_addr_n2a(mac_addr, nla_data(tb_msg[NL80211_ATTR_MAC]));
+ 		printf("%s\taddr %s\n", indent, mac_addr);
+ 	}
++	if (tb_msg[NL80211_ATTR_MLD_MAC]) {
++		char mac_addr[20];
++		mac_addr_n2a(mac_addr, nla_data(tb_msg[NL80211_ATTR_MLD_MAC]));
++		printf("%s\tmld_addr %s\n", indent, mac_addr);
++	}
+ 	if (tb_msg[NL80211_ATTR_SSID]) {
+ 		printf("%s\tssid ", indent);
+ 		print_ssid_escaped(nla_len(tb_msg[NL80211_ATTR_SSID]),
+--- a/nl80211.h	2026-12-05 18:25:47.565332578 +0000
++++ b/nl80211.h	2026-12-05 18:25:47.565442217 +0000
+@@ -3490,6 +3490,10 @@
+ 	NL80211_ATTR_S1G_LONG_BEACON_PERIOD,
+ 	NL80211_ATTR_S1G_SHORT_BEACON,
+ 
++	/* QSDK 12.x MLO interface attributes (fixed IDs matching kernel 5.4 ABI) */
++	NL80211_ATTR_MLD_MAC = 351,
++	NL80211_ATTR_MLD_REFERENCE,
++
+ 	/* add attributes here, update the policy in nl80211.c */
+ 
+ 	__NL80211_ATTR_AFTER_LAST,
