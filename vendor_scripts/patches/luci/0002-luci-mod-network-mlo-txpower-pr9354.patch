@@ -1,0 +1,55 @@
+From b83911873c028d1701faf867e3ce17f9734b47c2 Mon Sep 17 00:00:00 2001
+From: Lucas Albers <lucas.b.albers@gmail.com>
+Date: Wed, 2 Dec 2026 18:27:58 -0700
+Subject: [PATCH] luci-mod-network: fall back to UCI txpower for MLO interfaces
+
+When iwinfo cannot report current transmit power on MLO sections, treat a
+zero reading as unknown and show the configured txpower limit separately
+from measured power. Gate the fallback on mlo=1 so non-MLO interfaces
+keep prior behavior.
+
+Fixes: openwrt/luci#9075
+Signed-off-by: Lucas Albers <lucas.b.albers@gmail.com>
+---
+ .../resources/view/network/wireless.js           | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js b/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
+index 52143f857ae8..2fcf2610cc51 100644
+--- a/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
++++ b/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
+@@ -634,9 +634,17 @@ var CBIWifiTxPowerValue = form.ListValue.extend({
+ 
+ 	load: function(section_id) {
+ 		return this.callTxPowerList(section_id).then(L.bind(function(pwrlist) {
++			this.isMlo = this.wifiNetwork?.get('mlo') === '1';
+ 			this.powerval = this.wifiNetwork ? this.wifiNetwork.getTXPower() : null;
+ 			this.poweroff = this.wifiNetwork ? this.wifiNetwork.getTXPowerOffset() : null;
+ 
++			if (this.isMlo && this.powerval === 0)
++				this.powerval = null;
++
++			const configured = uci.get('wireless', section_id, 'txpower');
++			this.powercfg = (this.isMlo && typeof(configured) === 'string' && /^-?\d+$/.test(configured))
++				? Number(configured) : null;
++
+ 			this.value('', _('driver default'));
+ 
+ 			for (let p of pwrlist)
+@@ -654,9 +662,15 @@ var CBIWifiTxPowerValue = form.ListValue.extend({
+ 		dom.append(widget, E('span', [
+ 			' - ', _('Current power'), ': ',
+ 			E('span', [ this.powerval != null ? `${this.powerval} dBm` : E('em', _('unknown')) ]),
+-			this.poweroff ? ` + ${this.poweroff} dB offset = ${this.powerval != null ? this.powerval + this.poweroff : '?'} dBm` : ''
++			this.powerval != null && this.poweroff ? ` + ${this.poweroff} dB offset = ${this.powerval + this.poweroff} dBm` : ''
+ 		]));
+ 
++		if (this.isMlo && this.powerval == null && Number.isFinite(this.powercfg))
++			dom.append(widget, E('span', [
++				' - ', _('Configured limit'), ': ',
++				`${this.powercfg} dBm`
++			]));
++
+ 		return widget;
+ 	}
+ });

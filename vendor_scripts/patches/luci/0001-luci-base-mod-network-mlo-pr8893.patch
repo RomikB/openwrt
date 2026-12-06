@@ -1,0 +1,420 @@
+From 5b11874b1a9bda39e9b11ed014197458d514100d Mon Sep 17 00:00:00 2001
+From: Stepan Mazurov <smazurov@gmail.com>
+Date: Mon, 30 Nov 2026 11:51:18 -0700
+Subject: [PATCH 1/2] luci-base: resolve shared wifi-ifaces by radio
+
+A wifi-iface can be present on several radios. Resolve its synthetic
+ID and runtime state for the requested member radio rather than using
+the first BSS. An inactive link keeps its own radio and synthetic ID.
+
+Keep one object per section in the unscoped network list. Allow callers
+of WifiDevice.getWifiNetworks() to opt into per-radio lookup.
+
+Signed-off-by: Stepan Mazurov <smazurov@gmail.com>
+---
+ .../htdocs/luci-static/resources/network.js   | 75 ++++++++++++-------
+ 1 file changed, 48 insertions(+), 27 deletions(-)
+
+diff --git a/modules/luci-base/htdocs/luci-static/resources/network.js b/modules/luci-base/htdocs/luci-static/resources/network.js
+index 9680fda7a9cc..0bf212aead60 100644
+--- a/modules/luci-base/htdocs/luci-static/resources/network.js
++++ b/modules/luci-base/htdocs/luci-static/resources/network.js
+@@ -129,12 +129,15 @@ function getProtocolHandlers() {
+ 	});
+ }
+ 
+-function getWifiStateBySid(sid) {
++function getWifiStateBySid(sid, radioname) {
+ 	const s = uci.get('wireless', sid);
+ 
+ 	if (s != null && s['.type'] == 'wifi-iface') {
+-		for (let radioname in _state.radios) {
+-			for (let netstate of _state.radios[radioname].interfaces) {
++		for (let rname in _state.radios) {
++			if (radioname != null && rname != radioname)
++				continue;
++
++			for (let netstate of _state.radios[rname].interfaces) {
+ 
+ 				if (typeof(netstate.section) != 'string')
+ 					continue;
+@@ -145,7 +148,7 @@ function getWifiStateBySid(sid) {
+ 					if (s2['.anonymous'] == false && netstate.section.charAt(0) == '@')
+ 						return null;
+ 
+-					return [ radioname, _state.radios[radioname], netstate ];
++					return [ rname, _state.radios[rname], netstate ];
+ 				}
+ 			}
+ 		}
+@@ -183,7 +186,7 @@ function getWifiSidByNetid(netid) {
+ 		const sections = uci.sections('wireless', 'wifi-iface');
+ 		let n = 0;
+ 		for (let s of sections) {
+-			if (s.device != m[1])
++			if (L.toArray(s.device).indexOf(m[1]) == -1)
+ 				continue;
+ 
+ 			if (++n == +m[2])
+@@ -208,15 +211,19 @@ function getWifiSidByIfname(ifname) {
+ 	return null;
+ }
+ 
+-function getWifiNetidBySid(sid) {
++function getWifiNetidBySid(sid, radioname) {
+ 	const s = uci.get('wireless', sid);
+ 	if (s != null && s['.type'] == 'wifi-iface') {
+-		const radioname = s.device;
+-		if (typeof(radioname) == 'string') {
++		const radionames = L.toArray(s.device);
++
++		if (radioname == null)
++			radioname = radionames[0];
++
++		if (typeof(radioname) == 'string' && radionames.indexOf(radioname) != -1) {
+ 			const sections = uci.sections('wireless', 'wifi-iface');
+ 			let n = 0;
+ 			for (let sec of sections) {
+-				if (sec.device != radioname)
++				if (L.toArray(sec.device).indexOf(radioname) == -1)
+ 					continue;
+ 
+ 				n++;
+@@ -224,7 +231,7 @@ function getWifiNetidBySid(sid) {
+ 				if (sec['.name'] != s['.name'])
+ 					continue;
+ 
+-				return [ '%s.network%d'.format(s.device, n), s.device ];
++				return [ '%s.network%d'.format(radioname, n), radioname ];
+ 			}
+ 
+ 		}
+@@ -1317,14 +1324,13 @@ Network = baseclass.extend(/** @lends LuCI.network.prototype */ {
+ 			const networkCount = {};
+ 
+ 			for (let wf_if of uciWifiIfaces) {
+-				if (typeof(wf_if.device) != 'string')
+-					continue;
+-
+-				networkCount[wf_if.device] = (networkCount[wf_if.device] || 0) + 1;
++				for (let radioname of L.toArray(wf_if.device)) {
++					networkCount[radioname] = (networkCount[radioname] || 0) + 1;
+ 
+-				const netid = '%s.network%d'.format(wf_if.device, networkCount[wf_if.device]);
++					const netid = '%s.network%d'.format(radioname, networkCount[radioname]);
+ 
+-				devices[netid] = this.instantiateDevice(netid);
++					devices[netid] = this.instantiateDevice(netid);
++				}
+ 			}
+ 
+ 			/* find uci declared devices */
+@@ -1718,9 +1724,12 @@ Network = baseclass.extend(/** @lends LuCI.network.prototype */ {
+ 		sid = getWifiSidByNetid(netname);
+ 
+ 		if (sid != null) {
+-			res        = getWifiStateBySid(sid);
++			const radio = netname.split('.')[0];
++			const shared = L.toArray(uci.get('wireless', sid, 'device')).length > 1;
++
++			res        = getWifiStateBySid(sid, shared ? radio : null);
+ 			netid      = netname;
+-			radioname  = res ? res[0] : null;
++			radioname  = res ? res[0] : radio;
+ 			radiostate = res ? res[1] : null;
+ 			netstate   = res ? res[2] : null;
+ 		}
+@@ -1732,7 +1741,7 @@ Network = baseclass.extend(/** @lends LuCI.network.prototype */ {
+ 				radiostate = res[1];
+ 				netstate   = res[2];
+ 				sid        = netstate.section;
+-				netid      = L.toArray(getWifiNetidBySid(sid))[0];
++				netid      = L.toArray(getWifiNetidBySid(sid, radioname))[0];
+ 			}
+ 			else {
+ 				res = getWifiStateBySid(netname);
+@@ -1742,7 +1751,7 @@ Network = baseclass.extend(/** @lends LuCI.network.prototype */ {
+ 					radiostate = res[1];
+ 					netstate   = res[2];
+ 					sid        = netname;
+-					netid      = L.toArray(getWifiNetidBySid(sid))[0];
++					netid      = L.toArray(getWifiNetidBySid(sid, radioname))[0];
+ 				}
+ 				else {
+ 					res = getWifiNetidBySid(netname);
+@@ -2905,7 +2914,9 @@ Device = baseclass.extend(/** @lends LuCI.network.Device.prototype */ {
+ 			const res = getWifiStateBySid(wif) || [];
+ 			const netid = getWifiNetidBySid(wif) || [];
+ 
+-			this.wif    = new WifiNetwork(wif, res[0], res[1], netid[0], res[2], { ifname: device });
++			this.wif = L.toArray(uci.get('wireless', wif, 'device')).length > 1
++				? Network.prototype.lookupWifiNetwork(device)
++				: new WifiNetwork(wif, res[0], res[1], netid[0], res[2], { ifname: device });
+ 			this.device = this.wif.getIfname();
+ 		}
+ 
+@@ -3637,21 +3648,31 @@ WifiDevice = baseclass.extend(/** @lends LuCI.network.WifiDevice.prototype */ {
+ 	/**
+ 	 * Get all wireless networks associated with this wireless radio device.
+ 	 *
++	 * @param {boolean} [perRadio] Resolve multi-radio networks on this radio.
+ 	 * @returns {Promise<Array<LuCI.network.WifiNetwork>>}
+ 	 * Returns a promise resolving to an array of `Network.WifiNetwork`
+ 	 * instances representing the wireless networks associated with this
+ 	 * radio device.
+ 	 */
+-	getWifiNetworks() {
+-		return Network.prototype.getWifiNetworks().then(L.bind(function(networks) {
++	getWifiNetworks(perRadio) {
++		const net = Network.prototype;
++
++		return net.getWifiNetworks().then(networks => {
+ 			const rv = [];
+ 
+-			for (let n of networks)
+-				if (n.getWifiDeviceName() == this.getName())
++			for (let n of networks) {
++				if (perRadio && L.toArray(n.get('device')).length > 1) {
++					const id = getWifiNetidBySid(n.getName(), this.sid);
++					if (id != null)
++						rv.push(net.lookupWifiNetwork(id[0]));
++				}
++				else if (n.getWifiDeviceName() == this.sid) {
+ 					rv.push(n);
++				}
++			}
+ 
+ 			return rv;
+-		}, this));
++		});
+ 	},
+ 
+ 	/**
+@@ -3920,7 +3941,7 @@ WifiNetwork = baseclass.extend(/** @lends LuCI.network.WifiNetwork.prototype */
+ 	 * or `null` if it cannot be determined.
+ 	 */
+ 	getWifiDeviceName() {
+-		return this.ubus('radio') || this.get('device');
++		return this.ubus('radio') || (L.toArray(this.get('device'))[0] ?? null);
+ 	},
+ 
+ 	/**
+
+From eb1af9a2dc5074084f6a667c1da7c39466537f42 Mon Sep 17 00:00:00 2001
+From: Stepan Mazurov <smazurov@gmail.com>
+Date: Mon, 30 Nov 2026 11:51:18 -0700
+Subject: [PATCH 2/2] luci-mod-network: show shared BSSes per radio
+
+Use per-radio lookup in the Wireless overview and polling so that
+channels, BSSIDs and clients are shown for the corresponding BSS.
+Query a shared Linux interface only once in the station table.
+
+Bind Device Configuration to the clicked radio. Each radio's editor
+keeps the Interface Configuration of the shared section, so the SSID
+settings are reachable from every row. The EHT-dependent defaults of
+gcmp256 and sae_ext_key follow the radio being edited, as wifi-scripts
+derives them per radio. Do not offer duplicate Enable or Remove
+actions for shared sections; keep existing single-radio actions and
+the Join flow unchanged.
+
+Signed-off-by: Stepan Mazurov <smazurov@gmail.com>
+---
+ .../resources/view/network/wireless.js        | 78 +++++++++++++------
+ 1 file changed, 55 insertions(+), 23 deletions(-)
+
+diff --git a/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js b/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
+index 52143f857ae8..662b60d36a3d 100644
+--- a/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
++++ b/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js
+@@ -180,7 +180,7 @@ function render_modal_status(node, radioNet) {
+ 	const is_assoc = (bssid && bssid != '00:00:00:00:00:00' && channel && mode != 'Unknown' && !disabled);
+ 
+ 	if (node == null)
+-		node = E('span', { 'class': 'ifacebadge large', 'data-network': radioNet.getName() }, [ E('small'), E('span') ]);
++		node = E('span', { 'class': 'ifacebadge large', 'data-network': wifi_row_id(radioNet) }, [ E('small'), E('span') ]);
+ 
+ 	dom.content(node.firstElementChild, render_signal_badge(
+ 		disabled ? -1 : radioNet.getSignalPercent(),
+@@ -248,6 +248,14 @@ function radio_restart(id, ev) {
+ 	dom.content(dsc, E('em', _('Device is restarting…')));
+ }
+ 
++function is_shared_network(wifi) {
++	return L.toArray(wifi.get('device')).length > 1;
++}
++
++function wifi_row_id(wifi) {
++	return is_shared_network(wifi) ? wifi.getID() : wifi.getName();
++}
++
+ function network_updown(id, map, ev) {
+ 	const radio = uci.get('wireless', id, 'device');
+ 	const disabled = (uci.get('wireless', id, 'disabled') == '1') ||
+@@ -304,11 +312,14 @@ function add_dependency_permutations(o, deps) {
+ // same-section o.defaults dependency. Read the currently selected htmode from the
+ // radio's frequency/width widget so the default reacts to changes made in the
+ // same modal, and only fall back to the saved config if that widget is not
+-// available. On EHT the base updateDefaultValue picks the default from the
+-// encryption mode (sae-compat -> on, sae/sae-mixed -> off); otherwise force off.
++// available. A section shared by several radios uses the radio being edited,
++// as wifi-scripts decides this per radio. On EHT the base updateDefaultValue
++// picks the default from the encryption mode (sae-compat -> on, sae/sae-mixed
++// -> off); otherwise force off.
+ // Both paths go through the base method so the checkbox is updated reactively.
+ function eht_compat_default(section_id) {
+-	const dev = uci.get('wireless', section_id, 'device');
++	const devs = L.toArray(uci.get('wireless', section_id, 'device'));
++	const dev = devs.find(d => this.map.lookupOption('_freq', d)) ?? devs[0];
+ 	let htmode = dev ? uci.get('wireless', dev, 'htmode') : null;
+ 
+ 	const freq = dev ? this.map.lookupOption('_freq', dev) : null;
+@@ -702,17 +713,16 @@ return view.extend({
+ 		rows.forEach(row => {
+ 			const section_id = row.getAttribute('data-sid');
+ 			const radioDev = data[1].filter(function(d) { return d.getName() == section_id; })[0];
+-			const radioNet = data[2].filter(function(n) { return n.getName() == section_id; })[0];
++			const radioNet = data[2].find(n => wifi_row_id(n) == section_id);
+ 			const badge = row.querySelector('[data-name="_badge"] > div');
+ 			const stat = row.querySelector('[data-name="_stat"]');
+ 			const btns = row.querySelectorAll('.cbi-section-actions button');
+-			const busy = btns[0].classList.contains('spinning') || btns[1].classList.contains('spinning') || btns[2].classList.contains('spinning');
+ 
+ 			if (radioDev) {
+ 				dom.content(badge, render_radio_badge(radioDev));
+ 				dom.content(stat, render_radio_status(radioDev, data[2].filter(function(n) { return n.getWifiDeviceName() == radioDev.getName(); })));
+ 			}
+-			else {
++			else if (radioNet) {
+ 				dom.content(badge, render_network_badge(radioNet));
+ 				dom.content(stat, render_network_status(radioNet));
+ 			}
+@@ -721,6 +730,10 @@ return view.extend({
+ 			if (stat.hasAttribute('restart'))
+ 				dom.content(stat, E('em', _('Device is restarting…')));
+ 
++			if (btns.length < 3)
++				return;
++
++			const busy = btns[0].classList.contains('spinning') || btns[1].classList.contains('spinning') || btns[2].classList.contains('spinning');
+ 			btns[0].disabled = isReadonlyView || busy;
+ 			btns[1].disabled = (isReadonlyView && radioDev) || busy;
+ 			btns[2].disabled = isReadonlyView || busy;
+@@ -819,7 +832,7 @@ return view.extend({
+ 		const status = document.querySelector('.cbi-modal [data-name="_wifistat_modal"] .ifacebadge.large');
+ 
+ 		if (status)
+-			render_modal_status(status, data[2].filter(function(n) { return n.getName() == status.getAttribute('data-network'); })[0]);
++			render_modal_status(status, data[2].find(n => wifi_row_id(n) == status.dataset.network));
+ 
+ 		return network.flushCache();
+ 	},
+@@ -900,7 +913,7 @@ return view.extend({
+ 				const tasks = [];
+ 
+ 				radios.forEach(radio => {
+-					tasks.push(radio.getWifiNetworks());
++					tasks.push(radio.getWifiNetworks(true));
+ 				});
+ 
+ 				return Promise.all(tasks);
+@@ -920,8 +933,10 @@ return view.extend({
+ 				rv.push(radio.getName());
+ 
+ 				this.wifis.forEach(wifi => {
+-					if (wifi.getWifiDeviceName() == radio.getName())
+-						rv.push(wifi.getName());
++					if (wifi.getWifiDeviceName() != radio.getName())
++						return;
++
++					rv.push(wifi_row_id(wifi));
+ 				});
+ 			});
+ 
+@@ -929,16 +944,23 @@ return view.extend({
+ 		};
+ 
+ 		s.modaltitle = function(section_id) {
+-			const radioNet = this.wifis.filter(function(w) { return w.getName() == section_id; })[0];
++			const radioNet = this.editWifiNetwork || this.wifis.find(w => w.getName() == section_id);
+ 			return radioNet ? radioNet.getI18n() : _('Edit wireless network');
+ 		};
+ 
++		s.renderMoreOptionsModal = function(section_id, ev) {
++			const inst = this.lookupRadioOrNetwork(section_id);
++
++			this.editWifiNetwork = inst && !inst.getWifiNetworks && is_shared_network(inst) ? inst : null;
++			return form.GridSection.prototype.renderMoreOptionsModal.call(this, this.editWifiNetwork?.getName() ?? section_id, ev);
++		};
++
+ 		s.lookupRadioOrNetwork = function(section_id) {
+ 			const radioDev = this.radios.filter(function(r) { return r.getName() == section_id; })[0];
+ 			if (radioDev)
+ 				return radioDev;
+ 
+-			const radioNet = this.wifis.filter(function(w) { return w.getName() == section_id; })[0];
++			const radioNet = this.wifis.find(w => wifi_row_id(w) == section_id);
+ 			if (radioNet)
+ 				return radioNet;
+ 
+@@ -989,13 +1011,16 @@ return view.extend({
+ 						'click': ui.createHandlerFn(this, 'handleRemove', section_id)
+ 					}, _('Remove'))
+ 				];
++
++				if (is_shared_network(inst))
++					btns = [btns[1]];
+ 			}
+ 
+ 			return E('td', { 'class': 'td middle cbi-section-actions' }, E('div', btns));
+ 		};
+ 
+ 		s.addModalOptions = function(s) {
+-			return network.getWifiNetwork(s.section).then(function(radioNet) {
++			return Promise.resolve(this.editWifiNetwork ?? network.getWifiNetwork(s.section)).then(function(radioNet) {
+ 				const hwtype = uci.get('wireless', radioNet.getWifiDeviceName(), 'type');
+ 				const have_mesh = L.hasSystemFeature('hostapd', 'mesh') || L.hasSystemFeature('wpasupplicant', 'mesh');
+ 				let o, ss;
+@@ -1016,10 +1041,12 @@ return view.extend({
+ 				}, this, radioNet);
+ 				o.write = function() {};
+ 
+-				o = ss.taboption('general', form.Button, '_toggle', isDisabled ? _('Wireless network is disabled') : _('Wireless network is enabled'));
+-				o.inputstyle = isDisabled ? 'apply' : 'reset';
+-				o.inputtitle = isDisabled ? _('Enable') : _('Disable');
+-				o.onclick = ui.createHandlerFn(s, network_updown, s.section, s.map);
++				if (!is_shared_network(radioNet)) {
++					o = ss.taboption('general', form.Button, '_toggle', isDisabled ? _('Wireless network is disabled') : _('Wireless network is enabled'));
++					o.inputstyle = isDisabled ? 'apply' : 'reset';
++					o.inputtitle = isDisabled ? _('Enable') : _('Disable');
++					o.onclick = ui.createHandlerFn(s, network_updown, s.section, s.map);
++				}
+ 
+ 				o = ss.taboption('general', CBIWifiFrequencyValue, '_freq', '<br />' + _('Operating frequency'), _('Some channels may be restricted to Indoor Only use by your Regulatory Domain. Make sure to follow this advice if a channel is reported as such.'));
+ 				o.ucisection = s.section;
+@@ -2646,7 +2673,7 @@ return view.extend({
+ 					.then(L.bind(function(hosts_radios) {
+ 						const tasks = [];
+ 
+-						hosts_radios[1].forEach(r => tasks.push(r.getWifiNetworks()) );
++						hosts_radios[1].forEach(r => tasks.push(r.getWifiNetworks(true)));
+ 
+ 						return Promise.all(tasks).then(function(data) {
+ 							hosts_radios[2] = [];
+@@ -2658,9 +2685,14 @@ return view.extend({
+ 						});
+ 					}, network))
+ 					.then(L.bind(function(hosts_radios_wifis) {
+-						const tasks = [];
+-
+-						hosts_radios_wifis[2].forEach(hrw => tasks.push(hrw.getAssocList()) );
++						const seen = new Set();
++						const tasks = hosts_radios_wifis[2].map(wifi => {
++							const key = `${wifi.getName()}:${wifi.getIfname()}`;
++							if (seen.has(key))
++								return [];
++							seen.add(key);
++							return wifi.getAssocList();
++						});
+ 
+ 						return Promise.all(tasks).then(function(data) {
+ 							hosts_radios_wifis[3] = [];

@@ -1,0 +1,81 @@
+From b4a603d69f78b7a283185cea929ee7ac44b51037 Mon Sep 17 00:00:00 2001
+From: Lucas Albers <lucas.b.albers@gmail.com>
+Date: Thu, 12 Nov 2026 19:47:44 -0700
+Subject: [PATCH] luci-compat: handle MLO device lists in interface lookups
+
+MLO wifi-iface sections store device as a UCI list. Formatting the list
+as a synthetic interface name raises an error in get_interfaces().
+
+Use the first device for synthetic names and both directions of the
+section lookup, so mixed MLO and single-radio sections retain consistent
+numbering. Ignore empty device values.
+
+Refs #9074
+
+Signed-off-by: Lucas Albers <lucas.b.albers@gmail.com>
+---
+ modules/luci-compat/luasrc/model/network.lua | 26 ++++++++++++++------
+ 1 file changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/modules/luci-compat/luasrc/model/network.lua b/modules/luci-compat/luasrc/model/network.lua
+index e891b4fab5fe..1e63c9e431fd 100644
+--- a/modules/luci-compat/luasrc/model/network.lua
++++ b/modules/luci-compat/luasrc/model/network.lua
+@@ -216,6 +216,16 @@ local function _wifi_iwinfo_by_ifname(ifname, force_phy_only)
+ 	end
+ end
+ 
++local function _wifi_primary_device(device)
++	if type(device) == "table" then
++		device = device[1]
++	end
++
++	if type(device) == "string" and #device > 0 then
++		return device
++	end
++end
++
+ local function _wifi_sid_by_netid(netid)
+ 	if type(netid) == "string" then
+ 		local radioname, netidx = netid:match("^(%w+)%.network(%d+)$")
+@@ -225,7 +235,7 @@ local function _wifi_sid_by_netid(netid)
+ 			netidx = tonumber(netidx)
+ 			_uci:foreach("wireless", "wifi-iface",
+ 				function(s)
+-					if s.device == radioname then
++					if _wifi_primary_device(s.device) == radioname then
+ 						i = i + 1
+ 						if i == netidx then
+ 							n = s[".name"]
+@@ -254,13 +264,13 @@ end
+ local function _wifi_netid_by_sid(sid)
+ 	local t, n = _uci:get("wireless", sid)
+ 	if t == "wifi-iface" and n ~= nil then
+-		local radioname = _uci:get("wireless", n, "device")
+-		if type(radioname) == "string" then
++		local radioname = _wifi_primary_device(_uci:get("wireless", n, "device"))
++		if radioname then
+ 			local i, netid = 0, nil
+ 
+ 			_uci:foreach("wireless", "wifi-iface",
+ 				function(s)
+-					if s.device == radioname then
++					if _wifi_primary_device(s.device) == radioname then
+ 						i = i + 1
+ 						if s[".name"] == n then
+ 							netid = "%s.network%d" %{ radioname, i }
+@@ -755,9 +765,11 @@ function get_interfaces(self)
+ 	local wfs = { }
+ 	_uci:foreach("wireless", "wifi-iface",
+ 		function(s)
+-			if s.device then
+-				num[s.device] = num[s.device] and num[s.device] + 1 or 1
+-				local i = "%s.network%d" %{ s.device, num[s.device] }
++			-- MLO wifi-iface stores device as a list; format() needs a string.
++			local dev = _wifi_primary_device(s.device)
++			if dev then
++				num[dev] = num[dev] and num[dev] + 1 or 1
++				local i = "%s.network%d" %{ dev, num[dev] }
+ 				wfs[i] = interface(i)
+ 			end
+ 		end)

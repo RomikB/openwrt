@@ -2,6 +2,8 @@
 import os
 import sys
 import re
+import glob
+import subprocess
 
 def patch_zapret2_makefile(makefile_path):
     if not os.path.isfile(makefile_path):
@@ -156,7 +158,10 @@ def main():
     forkop_apply_uc = os.path.join(repo_root, "feeds/forkop/forkop/files/usr/lib/nft/apply.uc")
     patch_forkop_apply_uc(forkop_apply_uc)
 
-
+    # Patch feeds/luci (backport upstream MLO compatibility PRs: #8893, #9354, #9232)
+    luci_dir = os.path.join(repo_root, "feeds/luci")
+    luci_patches_dir = os.path.join(repo_root, "vendor_scripts/patches/luci")
+    patch_luci_feed(luci_dir, luci_patches_dir)
 
     print("[patch_feeds] Feed patching complete.")
 
@@ -211,11 +216,11 @@ def patch_argon_makefile(makefile_path):
     with open(makefile_path, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    if "+uclient-fetch" in content and "+!USE_APK:wget" not in content:
+    if "+uclient-fetch" in content and "+!USE_APK:wget" not in content and "+wget-ssl" not in content:
         print(f"[patch_feeds] Already patched: {makefile_path}")
         return True
 
-    pattern = r'\+USE_APK:wget-any\s+\+!USE_APK:wget'
+    pattern = r'(?:\+USE_APK:wget-any\s+\+!USE_APK:wget|\+wget-ssl)'
     if re.search(pattern, content):
         content = re.sub(pattern, '+uclient-fetch', content, count=1)
         with open(makefile_path, 'w', encoding='utf-8') as f:
@@ -225,6 +230,55 @@ def patch_argon_makefile(makefile_path):
     else:
         print(f"[patch_feeds] Warning: Target block not found in {makefile_path}")
         return False
+
+def apply_patch_file(target_dir, patch_path):
+    patch_name = os.path.basename(patch_path)
+    rev = subprocess.run(
+        ["patch", "-d", target_dir, "-p1", "-R", "-f", "-s", "--dry-run", "-i", patch_path],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    if rev.returncode == 0:
+        print(f"[patch_feeds] Already patched: {patch_name}")
+        return True
+
+    dry = subprocess.run(
+        ["patch", "-d", target_dir, "-p1", "-N", "-f", "-s", "--dry-run", "-i", patch_path],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    if dry.returncode != 0:
+        print(f"[patch_feeds] Warning: Patch {patch_name} does not apply cleanly in {target_dir}:")
+        if dry.stdout:
+            print(dry.stdout.strip())
+        if dry.stderr:
+            print(dry.stderr.strip())
+        return False
+
+    res = subprocess.run(
+        ["patch", "-d", target_dir, "-p1", "-N", "-f", "-s", "-i", patch_path],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    if res.returncode == 0:
+        print(f"[patch_feeds] Successfully patched {target_dir} with {patch_name}")
+        return True
+
+    print(f"[patch_feeds] Error: Failed to apply {patch_name} to {target_dir}: {res.stderr.strip()}")
+    return False
+
+def patch_luci_feed(luci_dir, patches_dir):
+    if not os.path.isdir(luci_dir):
+        print(f"[patch_feeds] Note: {luci_dir} not found, skipping.")
+        return False
+
+    patch_files = sorted(glob.glob(os.path.join(patches_dir, "*.patch")))
+    if not patch_files:
+        print(f"[patch_feeds] Note: No LuCI patches found in {patches_dir}, skipping.")
+        return False
+
+    ok = True
+    for patch_path in patch_files:
+        if not apply_patch_file(luci_dir, patch_path):
+            ok = False
+    return ok
 
 if __name__ == "__main__":
     main()

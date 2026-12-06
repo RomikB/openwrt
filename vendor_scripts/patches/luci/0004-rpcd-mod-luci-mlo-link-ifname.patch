@@ -1,0 +1,133 @@
+--- a/libs/rpcd-mod-luci/src/luci.c
++++ b/libs/rpcd-mod-luci/src/luci.c
+@@ -19,6 +19,8 @@
+ #define _GNU_SOURCE
+ 
+ #include <stdio.h>
++#include <dirent.h>
++#include <string.h>
+ #include <libgen.h>
+ #include <stdint.h>
+ #include <stdlib.h>
+@@ -1095,6 +1097,74 @@
+ 	return true;
+ }
+ 
++static bool
++rpc_luci_read_sysfs_line(const char *path, char *buf, size_t len)
++{
++	FILE *fp = fopen(path, "r");
++	char *nl;
++
++	if (!fp)
++		return false;
++
++	if (!fgets(buf, len, fp)) {
++		fclose(fp);
++		return false;
++	}
++
++	fclose(fp);
++	nl = strchr(buf, '\n');
++	if (nl)
++		*nl = '\0';
++
++	return buf[0] != '\0';
++}
++
++static const char *
++rpc_luci_find_mld_link(const char *mld_ifname, const char *radio_name,
++                       const char *radio_phy, char *out, size_t out_len)
++{
++	char target_phy[32] = { 0 };
++	char path[192], link_phy[32];
++	DIR *d;
++	struct dirent *de;
++
++	if (!mld_ifname || !*mld_ifname || strchr(mld_ifname, '/') || out_len == 0)
++		return NULL;
++
++	if (radio_phy && *radio_phy) {
++		snprintf(target_phy, sizeof(target_phy), "%s", radio_phy);
++	}
++	else if (radio_name && !strncmp(radio_name, "radio", 5) && isdigit((unsigned char)radio_name[5])) {
++		snprintf(path, sizeof(path), "/sys/class/net/wifi%s/phy80211/name", radio_name + 5);
++		rpc_luci_read_sysfs_line(path, target_phy, sizeof(target_phy));
++	}
++
++	if (!target_phy[0])
++		return NULL;
++
++	snprintf(path, sizeof(path), "/sys/class/net/%s", mld_ifname);
++	d = opendir(path);
++	if (!d)
++		return NULL;
++
++	while ((de = readdir(d)) != NULL) {
++		if (strncmp(de->d_name, "lower_", 6) != 0 || !de->d_name[6])
++			continue;
++
++		snprintf(path, sizeof(path), "/sys/class/net/%s/%s/phy80211/name",
++		         mld_ifname, de->d_name);
++		if (rpc_luci_read_sysfs_line(path, link_phy, sizeof(link_phy)) &&
++		    !strcmp(link_phy, target_phy)) {
++			snprintf(out, out_len, "%s", de->d_name + 6);
++			closedir(d);
++			return out;
++		}
++	}
++
++	closedir(d);
++	return NULL;
++}
++
+ static void rpc_luci_get_wireless_devices_cb(struct ubus_request *req,
+                                              int type, struct blob_attr *msg)
+ {
+@@ -1111,10 +1181,27 @@
+ 
+ 		o = blobmsg_open_table(&rctx->blob, blobmsg_name(wifi));
+ 
++		const char *radio_phy = NULL;
+ 		rem2 = blobmsg_data_len(wifi);
+ 		first_ifname = NULL;
+ 
+ 		__blob_for_each_attr(cur, blobmsg_data(wifi), rem2) {
++			if (blobmsg_name(cur) && !strcmp(blobmsg_name(cur), "config") &&
++			    blobmsg_type(cur) == BLOBMSG_TYPE_TABLE) {
++				struct blob_attr *cfg_cur;
++				int cfg_rem = blobmsg_data_len(cur);
++				__blob_for_each_attr(cfg_cur, blobmsg_data(cur), cfg_rem) {
++					if (blobmsg_name(cfg_cur) && !strcmp(blobmsg_name(cfg_cur), "phy") &&
++					    blobmsg_type(cfg_cur) == BLOBMSG_TYPE_STRING) {
++						radio_phy = blobmsg_get_string(cfg_cur);
++						break;
++					}
++				}
++			}
++		}
++
++		rem2 = blobmsg_data_len(wifi);
++		__blob_for_each_attr(cur, blobmsg_data(wifi), rem2) {
+ 			name = blobmsg_name(cur);
+ 
+ 			if (!name || !strcmp(name, "iwinfo")) {
+@@ -1146,9 +1232,15 @@
+ 						blobmsg_add_blob(&rctx->blob, cur2);
+ 					}
+ 
+-					if (name)
+-						if (rpc_luci_get_iwinfo(&rctx->blob, name, false))
+-							first_ifname = first_ifname ? first_ifname : name;
++					if (name) {
++						char mld_link[IFNAMSIZ];
++						const char *iw_dev = rpc_luci_find_mld_link(
++							name, blobmsg_name(wifi), radio_phy, mld_link, sizeof(mld_link));
++						if (!iw_dev)
++							iw_dev = name;
++						if (rpc_luci_get_iwinfo(&rctx->blob, iw_dev, false))
++							first_ifname = first_ifname ? first_ifname : iw_dev;
++					}
+ 
+ 					blobmsg_close_table(&rctx->blob, o2);
+ 				}
