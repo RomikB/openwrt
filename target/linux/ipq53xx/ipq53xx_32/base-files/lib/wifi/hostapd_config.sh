@@ -38,7 +38,19 @@ generate_hostapd_conf() {
 	[ -z "$key" ] && key="12345678"
 	config_get_bool isolate "$iface" isolate 0
 	config_get_bool hidden "$iface" hidden 0
+	config_get_bool if_disabled "$iface" disabled 0
+	config_get network "$iface" network "lan"
+	config_get bridge "$iface" bridge ""
+	config_get_bool wds "$iface" wds 0
+	[ "$mode" = "ap-wds" ] && wds=1
+
+	# Check whether this AP interface operates in Multi-Link (MLO) mode
+	qcawifi_eval_mld_iface "$iface"
+
 	config_get ifname "$iface" ifname ""
+	# For MLO sections, UCI ifname denotes the MLD master netdev (e.g. ap-mld0),
+	# so physical link VAPs must still allocate per-radio athX names.
+	[ "$QC_MLD_ACTIVE" -eq 1 ] && ifname=""
 	[ -z "$ifname" ] && {
 		if [ "$dev" = "radio0" ]; then
 			if [ "${primary_ap_used_r0:-0}" -ne 1 ]; then
@@ -58,11 +70,6 @@ generate_hostapd_conf() {
 			fi
 		fi
 	}
-	config_get_bool if_disabled "$iface" disabled 0
-	config_get network "$iface" network "lan"
-	config_get bridge "$iface" bridge ""
-	config_get_bool wds "$iface" wds 0
-	[ "$mode" = "ap-wds" ] && wds=1
 
 	local conf_file="${CONF_DIR}/hostapd-${ifname}.conf"
 	if [ "$disabled" -eq 1 ] || [ "$if_disabled" -eq 1 ]; then
@@ -109,7 +116,7 @@ generate_hostapd_conf() {
 	{
 		echo "driver=nl80211"
 		echo "interface=${ifname}"
-		echo "bridge=${br_dev}"
+		[ "$QC_MLD_ACTIVE" -ne 1 ] && echo "bridge=${br_dev}"
 		echo "ssid=${ssid}"
 		echo "ctrl_interface=/var/run/hostapd"
 
@@ -412,6 +419,12 @@ generate_hostapd_conf() {
 			echo "os_version=01020300"
 		fi
 
+		if [ "$QC_MLD_ACTIVE" -eq 1 ]; then
+			echo "mld_mac_addr=${QC_MLD_MAC}"
+			echo "mld_link_macs=${QC_MLD_LINK_MACS}"
+			echo "mld_link_ids=${QC_MLD_LINK_IDS}"
+		fi
+
 	} > "$conf_file"
 
 	# Create symlinks for iwinfo nl80211 phy lookup
@@ -435,9 +448,15 @@ generate_all() {
 	config_load wireless
 	config_foreach_iface() {
 		local iface="$1"
-		local dev
-		config_get dev "$iface" device
-		generate_hostapd_conf "$iface" "$dev"
+		local devs d seen=""
+		config_get devs "$iface" device
+		for d in $devs; do
+			case " $seen " in
+				*" $d "*) continue ;;
+			esac
+			seen="$seen $d"
+			generate_hostapd_conf "$iface" "$d"
+		done
 	}
 	config_foreach config_foreach_iface wifi-iface
 }

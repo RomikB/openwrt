@@ -1,0 +1,206 @@
+#!/bin/sh
+# Enable Wi-Fi 7 Multi-Link Operation (MLO) on Xiaomi Router BE3600 (RD15/RD16)
+
+. /lib/functions.sh
+
+NO_RELOAD=0
+ARG_SSID=""
+ARG_KEY=""
+
+usage() {
+	cat << EOF
+Usage: $0 [--no-reload] [SSID] [KEY]
+  Enables Wi-Fi 7 MLO AP (default_mld) across radio0 (2.4 GHz) and radio1 (5 GHz).
+  If SSID or KEY are omitted, existing wireless settings are preserved.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-h|--help)
+		usage
+		exit 0
+		;;
+	--no-reload)
+		NO_RELOAD=1
+		shift
+		;;
+	--)
+		shift
+		break
+		;;
+	-*)
+		echo "Error: unknown option '$1'" >&2
+		usage >&2
+		exit 1
+		;;
+	*)
+		if [ -z "$ARG_SSID" ]; then
+			ARG_SSID="$1"
+		elif [ -z "$ARG_KEY" ]; then
+			ARG_KEY="$1"
+		else
+			echo "Error: unexpected argument '$1'" >&2
+			usage >&2
+			exit 1
+		fi
+		shift
+		;;
+	esac
+done
+
+[ -n "$1" ] && [ -z "$ARG_SSID" ] && ARG_SSID="$1"
+[ -n "$2" ] && [ -z "$ARG_KEY" ] && ARG_KEY="$2"
+
+detect_model() {
+	local model=""
+	[ -f /proc/xiaoqiang/model ] && model=$(cat /proc/xiaoqiang/model 2>/dev/null)
+	[ -z "$model" ] && command -v bdata >/dev/null 2>&1 && model=$(bdata get model 2>/dev/null)
+	[ -z "$model" ] && command -v nvram >/dev/null 2>&1 && model=$(nvram get model 2>/dev/null)
+	case "$model" in
+	RD16|rd16) echo "RD16" ;;
+	RD15|rd15) echo "RD15" ;;
+	*)
+		case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+		*rd16*) echo "RD16" ;;
+		*)      echo "RD15" ;;
+		esac
+		;;
+	esac
+}
+
+ensure_radio_be() {
+	local radio="$1"
+	local band_default="$2"
+	local htmode_default="$3"
+
+	if [ "$(uci -q get wireless."${radio}")" != "wifi-device" ]; then
+		echo "Error: radio section '${radio}' not found in /etc/config/wireless" >&2
+		exit 1
+	fi
+
+	local cur_htmode cur_band
+	cur_htmode=$(uci -q get wireless."${radio}".htmode)
+	cur_band=$(uci -q get wireless."${radio}".band)
+	[ -z "$cur_band" ] && uci set wireless."${radio}".band="$band_default"
+
+	uci set wireless."${radio}".hwmode='11be'
+	uci set wireless."${radio}".disabled='0'
+
+	case "$cur_htmode" in
+	EHT*)
+		;;
+	HE160|VHT160)
+		uci set wireless."${radio}".htmode='EHT160'
+		;;
+	HE80|VHT80)
+		uci set wireless."${radio}".htmode='EHT80'
+		;;
+	HE40|HT40|HT40+|HT40-|VHT40)
+		uci set wireless."${radio}".htmode='EHT40'
+		;;
+	HE20|HT20|VHT20)
+		uci set wireless."${radio}".htmode='EHT20'
+		;;
+	*)
+		uci set wireless."${radio}".htmode="$htmode_default"
+		;;
+	esac
+}
+
+[ -s /etc/config/wireless ] || {
+	echo "Error: /etc/config/wireless is missing or empty" >&2
+	exit 1
+}
+
+MODEL=$(detect_model)
+
+ensure_radio_be radio0 2g EHT40
+ensure_radio_be radio1 5g EHT160
+
+# Resolve SSID
+SSID="$ARG_SSID"
+[ -z "$SSID" ] && SSID=$(uci -q get wireless.default_mld.ssid)
+if [ -z "$SSID" ]; then
+	SSID=$(uci -q get wireless.default_radio1.ssid)
+	[ -z "$SSID" ] && SSID=$(uci -q get wireless.default_radio0.ssid)
+	case "$SSID" in
+	OpenWrt_RD15_5G|OpenWrt_RD15_2.4G|OpenWrt_RD16_5G|OpenWrt_RD16_2.4G|"")
+		SSID="OpenWrt_${MODEL}_MLO"
+		;;
+	esac
+fi
+
+# Resolve key
+KEY="$ARG_KEY"
+[ -z "$KEY" ] && KEY=$(uci -q get wireless.default_mld.key)
+[ -z "$KEY" ] && KEY=$(uci -q get wireless.default_radio1.key)
+[ -z "$KEY" ] && KEY=$(uci -q get wireless.default_radio0.key)
+[ -z "$KEY" ] && KEY="12345678"
+
+# Resolve encryption (MLO requires WPA3/SAE or OWE/none)
+ENC=$(uci -q get wireless.default_mld.encryption)
+[ -z "$ENC" ] && ENC=$(uci -q get wireless.default_radio1.encryption)
+[ -z "$ENC" ] && ENC=$(uci -q get wireless.default_radio0.encryption)
+[ -z "$ENC" ] && ENC="sae-mixed"
+
+if [ -n "$ARG_KEY" ] && { [ "$ENC" = "none" ] || [ "$ENC" = "owe" ]; }; then
+	ENC="sae-mixed"
+fi
+
+case "$ENC" in
+sae|sae-mixed|sae-ext-key|owe|none)
+	;;
+*)
+	echo "Note: switching encryption '${ENC}' to 'sae-mixed' (required for Wi-Fi 7 MLO)"
+	ENC="sae-mixed"
+	;;
+esac
+
+if [ "$ENC" != "none" ] && [ "$ENC" != "owe" ]; then
+	if [ "${#KEY}" -lt 8 ] || [ "${#KEY}" -gt 63 ]; then
+		echo "Error: Wi-Fi passphrase must be between 8 and 63 characters" >&2
+		exit 1
+	fi
+fi
+
+# Resolve network
+NET=$(uci -q get wireless.default_mld.network)
+[ -z "$NET" ] && NET=$(uci -q get wireless.default_radio1.network)
+[ -z "$NET" ] && NET=$(uci -q get wireless.default_radio0.network)
+[ -z "$NET" ] && NET="lan"
+
+# Disable standalone single-band primary APs (preserved for mlo-disable)
+if [ "$(uci -q get wireless.default_radio0)" = "wifi-iface" ]; then
+	uci set wireless.default_radio0.disabled='1'
+fi
+if [ "$(uci -q get wireless.default_radio1)" = "wifi-iface" ]; then
+	uci set wireless.default_radio1.disabled='1'
+fi
+
+# Create or update unified MLO interface
+uci set wireless.default_mld='wifi-iface'
+uci -q delete wireless.default_mld.device
+uci add_list wireless.default_mld.device='radio0'
+uci add_list wireless.default_mld.device='radio1'
+uci set wireless.default_mld.mlo='1'
+uci set wireless.default_mld.mode='ap'
+uci set wireless.default_mld.network="$NET"
+uci set wireless.default_mld.ssid="$SSID"
+uci set wireless.default_mld.encryption="$ENC"
+uci -q delete wireless.default_mld.disabled
+
+if [ "$ENC" != "none" ] && [ "$ENC" != "owe" ]; then
+	uci set wireless.default_mld.key="$KEY"
+else
+	uci -q delete wireless.default_mld.key
+fi
+
+uci commit wireless
+
+echo "MLO enabled: section 'default_mld', SSID='${SSID}', encryption='${ENC}', radios='radio0 radio1'"
+
+if [ "$NO_RELOAD" -eq 0 ]; then
+	echo "Reloading Wi-Fi..."
+	/sbin/wifi reload
+fi

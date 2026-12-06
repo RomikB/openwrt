@@ -117,9 +117,15 @@ generate_all_supplicant() {
 	config_load wireless
 	config_foreach_iface() {
 		local iface="$1"
-		local dev
-		config_get dev "$iface" device
-		generate_supplicant_conf "$iface" "$dev"
+		local devs d seen=""
+		config_get devs "$iface" device
+		for d in $devs; do
+			case " $seen " in
+				*" $d "*) continue ;;
+			esac
+			seen="$seen $d"
+			generate_supplicant_conf "$iface" "$d"
+		done
 	}
 	config_foreach config_foreach_iface wifi-iface
 }

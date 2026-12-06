@@ -1,0 +1,160 @@
+#!/bin/sh
+# Disable Wi-Fi 7 Multi-Link Operation (MLO) and restore separate 2.4 GHz / 5 GHz APs
+
+. /lib/functions.sh
+
+NO_RELOAD=0
+
+usage() {
+	cat << EOF
+Usage: $0 [--no-reload]
+  Disables Wi-Fi 7 MLO (removes default_mld / disables other mlo sections)
+  and restores separate 2.4 GHz (default_radio0) and 5 GHz (default_radio1) APs.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-h|--help)
+		usage
+		exit 0
+		;;
+	--no-reload)
+		NO_RELOAD=1
+		shift
+		;;
+	*)
+		echo "Error: unknown argument '$1'" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+done
+
+detect_model() {
+	local model=""
+	[ -f /proc/xiaoqiang/model ] && model=$(cat /proc/xiaoqiang/model 2>/dev/null)
+	[ -z "$model" ] && command -v bdata >/dev/null 2>&1 && model=$(bdata get model 2>/dev/null)
+	[ -z "$model" ] && command -v nvram >/dev/null 2>&1 && model=$(nvram get model 2>/dev/null)
+	case "$model" in
+	RD16|rd16) echo "RD16" ;;
+	RD15|rd15) echo "RD15" ;;
+	*)
+		case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+		*rd16*) echo "RD16" ;;
+		*)      echo "RD15" ;;
+		esac
+		;;
+	esac
+}
+
+[ -s /etc/config/wireless ] || {
+	echo "Error: /etc/config/wireless is missing or empty" >&2
+	exit 1
+}
+
+MODEL=$(detect_model)
+
+# Snapshot MLO settings before removing default_mld in case default_radio* were deleted
+MLD_SEC=""
+find_first_mld() {
+	local cfg="$1"
+	local mlo
+	config_get_bool mlo "$cfg" mlo 0
+	[ "$mlo" -eq 1 ] && [ -z "$MLD_SEC" ] && MLD_SEC="$cfg"
+}
+
+config_load wireless
+if [ "$(uci -q get wireless.default_mld)" = "wifi-iface" ]; then
+	MLD_SEC="default_mld"
+else
+	config_foreach find_first_mld wifi-iface
+fi
+
+FALLBACK_SSID=""
+FALLBACK_KEY="12345678"
+FALLBACK_ENC="sae-mixed"
+FALLBACK_NET="lan"
+
+if [ -n "$MLD_SEC" ]; then
+	FALLBACK_SSID=$(uci -q get wireless."${MLD_SEC}".ssid)
+	local_key=$(uci -q get wireless."${MLD_SEC}".key)
+	[ -n "$local_key" ] && FALLBACK_KEY="$local_key"
+	local_enc=$(uci -q get wireless."${MLD_SEC}".encryption)
+	[ -n "$local_enc" ] && FALLBACK_ENC="$local_enc"
+	local_net=$(uci -q get wireless."${MLD_SEC}".network)
+	[ -n "$local_net" ] && FALLBACK_NET="$local_net"
+fi
+
+derive_band_ssid() {
+	local base="$1"
+	local suffix="$2"
+	case "$base" in
+	"")
+		echo "OpenWrt_${MODEL}_${suffix}"
+		;;
+	*_MLO)
+		echo "${base%_MLO}_${suffix}"
+		;;
+	*)
+		echo "${base}_${suffix}"
+		;;
+	esac
+}
+
+ensure_single_radio_ap() {
+	local sec="$1"
+	local radio="$2"
+	local ifname="$3"
+	local band_suffix="$4"
+
+	if [ "$(uci -q get wireless."${radio}")" != "wifi-device" ]; then
+		return 0
+	fi
+
+	uci set wireless."${radio}".disabled='0'
+
+	if [ "$(uci -q get wireless."${sec}")" = "wifi-iface" ]; then
+		uci -q delete wireless."${sec}".disabled
+	else
+		local band_ssid
+		band_ssid=$(derive_band_ssid "$FALLBACK_SSID" "$band_suffix")
+		uci set wireless."${sec}"='wifi-iface'
+		uci set wireless."${sec}".device="$radio"
+		uci set wireless."${sec}".network="$FALLBACK_NET"
+		uci set wireless."${sec}".mode='ap'
+		uci set wireless."${sec}".ssid="$band_ssid"
+		uci set wireless."${sec}".encryption="$FALLBACK_ENC"
+		if [ "$FALLBACK_ENC" != "none" ] && [ "$FALLBACK_ENC" != "owe" ]; then
+			uci set wireless."${sec}".key="$FALLBACK_KEY"
+		fi
+		uci set wireless."${sec}".ifname="$ifname"
+	fi
+}
+
+ensure_single_radio_ap default_radio0 radio0 ath0 2.4G
+ensure_single_radio_ap default_radio1 radio1 ath1 5G
+
+# Remove default_mld cleanly and disable any custom mlo=1 sections
+if [ "$(uci -q get wireless.default_mld)" = "wifi-iface" ]; then
+	uci delete wireless.default_mld
+fi
+
+disable_extra_mld() {
+	local cfg="$1"
+	local mlo
+	config_get_bool mlo "$cfg" mlo 0
+	if [ "$mlo" -eq 1 ] && [ "$cfg" != "default_mld" ]; then
+		uci set wireless."${cfg}".disabled='1'
+	fi
+}
+config_foreach disable_extra_mld wifi-iface
+
+uci commit wireless
+
+echo "MLO disabled: restored separate 2.4 GHz (default_radio0) and 5 GHz (default_radio1) APs"
+
+if [ "$NO_RELOAD" -eq 0 ]; then
+	echo "Reloading Wi-Fi..."
+	/sbin/wifi reload
+fi

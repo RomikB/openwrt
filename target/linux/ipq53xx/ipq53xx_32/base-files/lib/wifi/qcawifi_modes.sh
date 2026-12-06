@@ -268,3 +268,95 @@ qcawifi_get_target_mode() {
 	qcawifi_eval_modes "$band" "$hwmode" "$htmode" "$dev" "$ifname" "$channel"
 	echo "$QC_DRIVER_MODE"
 }
+
+# Derive a deterministic locally-administered MLD MAC address from eth0/br-lan/wifi0
+# matching QSDK mld_macaddr convention (sets bit 1 of first octet).
+qcawifi_resolve_mld_mac() {
+	local explicit_mac="$1"
+	if [ -n "$explicit_mac" ]; then
+		echo "$explicit_mac"
+		return 0
+	fi
+
+	local base_mac=""
+	local cand
+	for cand in /sys/class/net/eth0/address /sys/class/net/br-lan/address /sys/class/net/wifi0/address; do
+		if [ -f "$cand" ]; then
+			base_mac=$(cat "$cand" 2>/dev/null)
+			[ -n "$base_mac" ] && break
+		fi
+	done
+	[ -z "$base_mac" ] && { echo "02:00:00:00:00:01"; return 0; }
+
+	local b0 b1 b2 b3 b4 b5 b0_hex mld_mac
+	b0=$(echo "$base_mac" | cut -d: -f1)
+	b1=$(echo "$base_mac" | cut -d: -f2)
+	b2=$(echo "$base_mac" | cut -d: -f3)
+	b3=$(echo "$base_mac" | cut -d: -f4)
+	b4=$(echo "$base_mac" | cut -d: -f5)
+	b5=$(echo "$base_mac" | cut -d: -f6)
+	b0_hex=$(printf "%02x" $(( 0x$b0 | 0x02 )))
+	mld_mac="${b0_hex}:${b1}:${b2}:${b3}:${b4}:${b5}"
+
+	# Ensure MLD MAC never collides with physical radio MACs
+	local mac_r0=$(cat /sys/class/net/wifi0/address 2>/dev/null)
+	local mac_r1=$(cat /sys/class/net/wifi1/address 2>/dev/null)
+	if [ "$mld_mac" = "$mac_r0" ] || [ "$mld_mac" = "$mac_r1" ]; then
+		local b5_hex=$(printf "%02x" $(( 0x$b5 ^ 0x04 )))
+		mld_mac="${b0_hex}:${b1}:${b2}:${b3}:${b4}:${b5_hex}"
+	fi
+	echo "$mld_mac"
+}
+
+# Collect active MLO link metadata for an AP wifi-iface section.
+# Expects UCI wireless already loaded (config_load wireless).
+# Sets: QC_MLD_ACTIVE, QC_MLD_MAC, QC_MLD_DEVS, QC_MLD_LINK_MACS, QC_MLD_LINK_IDS, QC_MLD_LINK_COUNT
+qcawifi_eval_mld_iface() {
+	local iface="$1"
+	local explicit_mac="$2"
+
+	QC_MLD_ACTIVE=0
+	QC_MLD_MAC=""
+	QC_MLD_DEVS=""
+	QC_MLD_LINK_MACS=""
+	QC_MLD_LINK_IDS=""
+	QC_MLD_LINK_COUNT=0
+
+	local mlo mode if_disabled devs
+	config_get_bool mlo "$iface" mlo 0
+	config_get mode "$iface" mode "ap"
+	config_get_bool if_disabled "$iface" disabled 0
+	[ "$mlo" -ne 1 ] || [ "$if_disabled" -eq 1 ] && return 0
+	[ "$mode" != "ap" ] && [ "$mode" != "ap-wds" ] && return 0
+
+	config_get devs "$iface" device ""
+	[ -z "$devs" ] && return 0
+
+	local has_r0=0 has_r1=0 d dev_dis
+	for d in $devs; do
+		config_get_bool dev_dis "$d" disabled 0
+		[ "$dev_dis" -eq 1 ] && continue
+		if [ "$d" = "radio0" ]; then
+			has_r0=1
+		elif [ "$d" = "radio1" ]; then
+			has_r1=1
+		fi
+	done
+
+	local count=$(( has_r0 + has_r1 ))
+	[ "$count" -lt 2 ] && return 0
+
+	local mac_2g=$(cat /sys/class/net/wifi0/address 2>/dev/null)
+	local mac_5g=$(cat /sys/class/net/wifi1/address 2>/dev/null)
+	[ -z "$mac_2g" ] || [ -z "$mac_5g" ] && return 0
+
+	[ -z "$explicit_mac" ] && config_get explicit_mac "$iface" mld_mac ""
+	[ -z "$explicit_mac" ] && config_get explicit_mac "$iface" macaddr ""
+
+	QC_MLD_ACTIVE=1
+	QC_MLD_MAC=$(qcawifi_resolve_mld_mac "$explicit_mac")
+	QC_MLD_DEVS="radio0 radio1"
+	QC_MLD_LINK_MACS="${mac_5g} ${mac_2g}"
+	QC_MLD_LINK_IDS="1 0"
+	QC_MLD_LINK_COUNT=2
+}
