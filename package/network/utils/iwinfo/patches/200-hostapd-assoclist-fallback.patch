@@ -163,7 +163,7 @@
  
  	return -1;
  }
-@@ -2440,9 +2561,219 @@
+@@ -2440,9 +2561,222 @@
  
  		closedir(d);
  
@@ -349,15 +349,18 @@
 +
 +						char *mode_p = strstr(wline, "IEEE80211_MODE_");
 +						if (mode_p) {
-+							int is_eht = (strstr(mode_p, "11BE") != NULL);
-+							int is_he  = (strstr(mode_p, "11AX") != NULL);
-+							int is_vht = (strstr(mode_p, "11AC") != NULL);
-+							int is_ht  = (strstr(mode_p, "11N") != NULL);
++							/* Skip "IEEE80211_MODE_" prefix so "80" never matches "80211" */
++							const char *m = mode_p + 15;
++							int is_eht = (strstr(m, "11BE") != NULL);
++							int is_he  = (strstr(m, "11AX") != NULL);
++							int is_vht = (strstr(m, "11AC") != NULL);
++							int is_ht  = (strstr(m, "11N") != NULL);
 +
 +							int mhz = 20;
-+							if (strstr(mode_p, "160")) mhz = 160;
-+							else if (strstr(mode_p, "80")) mhz = 80;
-+							else if (strstr(mode_p, "40")) mhz = 40;
++							if (strstr(m, "320")) mhz = 320;
++							else if (strstr(m, "160")) mhz = 160;
++							else if (strstr(m, "80")) mhz = 80;
++							else if (strstr(m, "40")) mhz = 40;
 +
 +							int rxnss = 1, txnss = 1;
 +							sscanf(mode_p, "%*s %d %d", &rxnss, &txnss);
