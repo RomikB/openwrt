@@ -138,26 +138,29 @@ KEY="$ARG_KEY"
 [ -z "$KEY" ] && KEY=$(uci -q get wireless.default_radio0.key)
 [ -z "$KEY" ] && KEY="12345678"
 
-# Resolve encryption (MLO requires WPA3/SAE or OWE/none)
+# Resolve encryption (IEEE 802.11be MLO requires WPA3/SAE or OWE; QSDK also permits psk2)
 ENC=$(uci -q get wireless.default_mld.encryption)
 [ -z "$ENC" ] && ENC=$(uci -q get wireless.default_radio1.encryption)
 [ -z "$ENC" ] && ENC=$(uci -q get wireless.default_radio0.encryption)
 [ -z "$ENC" ] && ENC="sae-mixed"
 
-if [ -n "$ARG_KEY" ] && { [ "$ENC" = "none" ] || [ "$ENC" = "owe" ]; }; then
+if [ -n "$ARG_KEY" ] && { [ "$ENC" = "none" ] || [ "$ENC" = "open" ] || [ "$ENC" = "owe" ]; }; then
 	ENC="sae-mixed"
 fi
 
 case "$ENC" in
-sae|sae-mixed|sae-ext-key|owe|none)
+sae|sae-mixed|sae-ext-key|owe|none|open|wpa2|wpa3|wpa3-mixed)
+	;;
+psk2|psk2+ccmp|psk2+aes)
+	echo "Note: keeping encryption '${ENC}' (works with QSDK MLO on some devices, though IEEE 802.11be requires SAE/WPA3 for full MLO compatibility)"
 	;;
 *)
-	echo "Note: switching encryption '${ENC}' to 'sae-mixed' (required for Wi-Fi 7 MLO)"
+	echo "Note: switching legacy encryption '${ENC}' to 'sae-mixed' (required for Wi-Fi 7 MLO)"
 	ENC="sae-mixed"
 	;;
 esac
 
-if [ "$ENC" != "none" ] && [ "$ENC" != "owe" ]; then
+if [ "$ENC" != "none" ] && [ "$ENC" != "open" ] && [ "$ENC" != "owe" ]; then
 	if [ "${#KEY}" -lt 8 ] || [ "${#KEY}" -gt 63 ]; then
 		echo "Error: Wi-Fi passphrase must be between 8 and 63 characters" >&2
 		exit 1
@@ -190,7 +193,7 @@ uci set wireless.default_mld.ssid="$SSID"
 uci set wireless.default_mld.encryption="$ENC"
 uci -q delete wireless.default_mld.disabled
 
-if [ "$ENC" != "none" ] && [ "$ENC" != "owe" ]; then
+if [ "$ENC" != "none" ] && [ "$ENC" != "open" ] && [ "$ENC" != "owe" ]; then
 	uci set wireless.default_mld.key="$KEY"
 else
 	uci -q delete wireless.default_mld.key

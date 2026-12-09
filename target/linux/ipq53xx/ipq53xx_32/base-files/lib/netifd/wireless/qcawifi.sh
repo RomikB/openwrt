@@ -278,9 +278,11 @@ restart_hostapd_instance() {
 	rm -f "$pid_file" "$sock_file" "$active"
 	mkdir -p /var/run/hostapd
 
-	# Ensure bridge association and link state
+	# Detach from bridge before starting hostapd; hostapd attaches via bridge=
+	# in its config and fails with EBUSY if the interface is already enslaved.
+	ip link set "$ifname" nomaster 2>/dev/null || true
 	if [ -n "$bridge" ] && [ -d "/sys/class/net/${bridge}" ]; then
-		brctl addif "$bridge" "$ifname" 2>/dev/null || true
+		brctl delif "$bridge" "$ifname" 2>/dev/null || true
 	fi
 	# Ensure interface is down before hostapd initializes driver mode
 	ip link set "$ifname" down 2>/dev/null || true
@@ -562,12 +564,12 @@ mac80211_apply_txpower() {
 
 mac80211_setup_vif() {
 	local vif="$1"
-	local ifname mode network disabled ssid encryption key wds isolate hidden bssid wps_pushbutton macaddr extap txpower mlo mld_mac
+	local ifname mode network disabled ssid encryption key wds isolate hidden bssid wps_pushbutton macaddr extap txpower mlo
 	local network_bridge
 
 	json_get_var network_bridge bridge
 	json_select config
-	json_get_vars ifname mode network disabled ssid encryption key wds isolate hidden bssid wps_pushbutton macaddr extap txpower mlo mld_mac
+	json_get_vars ifname mode network disabled ssid encryption key wds isolate hidden bssid wps_pushbutton macaddr extap txpower mlo
 	json_select ..
 
 	[ -z "$mode" ] && mode="ap"
