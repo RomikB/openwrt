@@ -71,20 +71,28 @@ get_iface_mld_addr() {
 
 stop_iface_daemons() {
 	local ifname="$1"
-	local hpid=$(cat "/var/run/hostapd-${ifname}.pid" 2>/dev/null)
-	[ -n "$hpid" ] && kill -9 $hpid 2>/dev/null || true
-	local spid=$(cat "/var/run/wpa_supplicant-${ifname}.pid" 2>/dev/null)
-	[ -n "$spid" ] && kill -9 $spid 2>/dev/null || true
-	pkill -9 -f "wpa_supplicant.*${ifname}" 2>/dev/null || true
-	pkill -9 -f "hostapd.*${ifname}" 2>/dev/null || true
-	rm -f "/var/run/hostapd-${ifname}.pid" "/var/run/hostapd-${ifname}.conf.active" "/var/run/hostapd/${ifname}"
-	rm -f "/var/run/wpa_supplicant-${ifname}.pid" "/var/run/wpa_supplicant-${ifname}.conf.active" "/var/run/wpa_supplicant/${ifname}"
+	local kind="${2:-all}"
+
+	if [ "$kind" = "all" ] || [ "$kind" = "hostapd" ]; then
+		local hpid=$(cat "/var/run/hostapd-${ifname}.pid" 2>/dev/null)
+		[ -n "$hpid" ] && kill -9 $hpid 2>/dev/null || true
+		pkill -9 -f "hostapd.*${ifname}" 2>/dev/null || true
+		rm -f "/var/run/hostapd-${ifname}.pid" "/var/run/hostapd-${ifname}.conf.active" "/var/run/hostapd/${ifname}"
+	fi
+	if [ "$kind" = "all" ] || [ "$kind" = "wpa" ]; then
+		wpa_cli -g /var/run/wpa_supplicantglobal interface_remove "$ifname" >/dev/null 2>&1 || true
+		local spid=$(cat "/var/run/wpa_supplicant-${ifname}.pid" 2>/dev/null)
+		[ -n "$spid" ] && kill -9 $spid 2>/dev/null || true
+		pkill -9 -f "wpa_supplicant.*${ifname}" 2>/dev/null || true
+		rm -f "/var/run/wpa_supplicant-${ifname}.pid" "/var/run/wpa_supplicant-${ifname}.conf.active" "/var/run/wpa_supplicant/${ifname}"
+	fi
 }
 
 ensure_mld_netdev() {
 	local mld_name="$1"
 	local mld_mac="$2"
 	local bridge="$3"
+	local wlanmode="${4:-__ap}"
 
 	[ -n "$mld_name" ] && [ -n "$mld_mac" ] || return 0
 
@@ -93,9 +101,9 @@ ensure_mld_netdev() {
 		[ -f /sys/class/net/wifi0/mldphy_name ] && mld_phy=$(cat /sys/class/net/wifi0/mldphy_name 2>/dev/null)
 		[ -z "$mld_phy" ] && mld_phy="mld-phy0"
 
-		iw phy "$mld_phy" interface add "$mld_name" type __ap mld_addr "$mld_mac" 2>/dev/null || return 0
+		iw phy "$mld_phy" interface add "$mld_name" type "$wlanmode" mld_addr "$mld_mac" 2>/dev/null || return 0
 		sleep 1
-		logger -t mac80211 "MLO: created $mld_name ($mld_mac) on $mld_phy"
+		logger -t mac80211 "MLO: created $mld_name ($mld_mac, $wlanmode) on $mld_phy"
 	fi
 
 	ip link set "$mld_name" up 2>/dev/null || true
@@ -527,6 +535,99 @@ restart_supplicant_instance() {
 	fi
 }
 
+ensure_global_supplicant() {
+	[ -S /var/run/wpa_supplicantglobal ] && return 0
+	/usr/sbin/wpa_supplicant -g /var/run/wpa_supplicantglobal -B -P /var/run/wpa_supplicant-global.pid </dev/null >/dev/null 2>&1 || true
+	wait_hostapd_sock "/var/run/wpa_supplicantglobal" 5 || true
+}
+
+restart_mld_supplicant_instance() {
+	local mld_ifname="$1"
+	local mld_mac="$2"
+	local cur_link="$3"
+	local cur_dev="$4"
+	local sta_br="$5"
+	local extap="${6:-0}"
+
+	cat > "/var/run/mld-sta-${cur_link}.env" <<EOF
+LNK_DEV="${cur_dev}"
+LNK_BR="${sta_br}"
+LNK_EXTAP="${extap}"
+EOF
+
+	local mld_links="" c
+	for c in /var/run/wpa_supplicant-ath0*.conf /var/run/wpa_supplicant-ath1*.conf; do
+		[ -f "$c" ] || continue
+		case "$c" in *.active) continue ;; esac
+		if grep -q "^sta_mld_addr=${mld_mac}$" "$c" 2>/dev/null; then
+			local lnk=$(basename "$c" .conf)
+			lnk="${lnk#wpa_supplicant-}"
+			mld_links="$mld_links $lnk"
+		fi
+	done
+	mld_links="${mld_links# }"
+	[ -z "$mld_links" ] && return 0
+
+	# Wait until all partner STA MLO link VDEVs exist in kernel with matching mld_addr
+	local lnk lnk_mld
+	for lnk in $mld_links; do
+		if [ ! -d "/sys/class/net/${lnk}" ]; then
+			logger -t mac80211 "MLO STA: $cur_link ready, waiting for partner link $lnk"
+			return 0
+		fi
+		lnk_mld=$(get_iface_mld_addr "$lnk")
+		if [ "$lnk_mld" != "$mld_mac" ]; then
+			logger -t mac80211 "MLO STA: $cur_link ready, waiting for partner link $lnk mld_addr"
+			return 0
+		fi
+	done
+
+	local all_ready=1 all_match=1
+	for lnk in $mld_links; do
+		local conf="/var/run/wpa_supplicant-${lnk}.conf"
+		local active="/var/run/wpa_supplicant-${lnk}.conf.active"
+		local sock="/var/run/wpa_supplicant/${lnk}"
+		[ -S "$sock" ] || all_ready=0
+		[ -f "$active" ] && cmp -s "$conf" "$active" || all_match=0
+	done
+
+	if [ "$all_ready" -eq 1 ] && [ "$all_match" -eq 1 ]; then
+		return 0
+	fi
+
+	ensure_global_supplicant
+	mkdir -p /var/run/wpa_supplicant
+
+	for lnk in $mld_links; do
+		wpa_cli -g /var/run/wpa_supplicantglobal interface_remove "$lnk" >/dev/null 2>&1 || true
+		local spid=$(cat "/var/run/wpa_supplicant-${lnk}.pid" 2>/dev/null)
+		[ -n "$spid" ] && kill -9 "$spid" 2>/dev/null || true
+		pkill -9 -f "wpa_supplicant.*wpa_supplicant-${lnk}\.conf" 2>/dev/null || true
+		rm -f "/var/run/wpa_supplicant-${lnk}.pid" "/var/run/wpa_supplicant-${lnk}.conf.active" "/var/run/wpa_supplicant/${lnk}"
+	done
+
+	for lnk in $mld_links; do
+		wpa_cli -g /var/run/wpa_supplicantglobal interface_add "$lnk" "/var/run/wpa_supplicant-${lnk}.conf" nl80211 /var/run/wpa_supplicant >/dev/null 2>&1 || true
+		cp -f "/var/run/wpa_supplicant-${lnk}.conf" "/var/run/wpa_supplicant-${lnk}.conf.active" 2>/dev/null || true
+		if ! wait_hostapd_sock "/var/run/wpa_supplicant/${lnk}" 15; then
+			logger -t mac80211 "WARNING: MLO STA socket /var/run/wpa_supplicant/${lnk} not ready within 15s"
+		fi
+	done
+}
+
+bind_sta_network_device() {
+	local network="$1"
+	local target_dev="$2"
+	if [ -n "$network" ] && [ "$network" != "lan" ] && uci -q get "network.${network}" >/dev/null; then
+		local cur_dev=$(uci -q get "network.${network}.device")
+		if [ "$cur_dev" != "$target_dev" ]; then
+			uci -q set "network.${network}.device=$target_dev"
+			uci commit network
+			ubus call network reload 2>/dev/null || true
+		fi
+	fi
+}
+
 mac80211_apply_txpower() {
 	local dev="$1"
 	local ifname="$2"
@@ -576,7 +677,9 @@ mac80211_setup_vif() {
 	[ -z "$mlo" ] && mlo=0
 
 	# If STA is attached to LAN or has WDS/ExtAP enabled, automatically activate Qualcomm ExtAP hardware L2 bridge
+	local is_sta=0
 	if [ "$mode" = "sta" ] || [ "$mode" = "sta-wds" ] || [ "$mode" = "sta-extap" ]; then
+		is_sta=1
 		if [ "$network" = "lan" ] || [ "${wds:-0}" -eq 1 ] || [ "${extap:-0}" -eq 1 ]; then
 			extap=1
 			mode="sta"
@@ -586,9 +689,14 @@ mac80211_setup_vif() {
 
 	local mld_ifname=""
 	local link_ifname=""
-	if [ "$mlo" -eq 1 ] && { [ "$mode" = "ap" ] || [ "$mode" = "ap-wds" ]; }; then
-		mld_ifname="${ifname:-ap-mld0}"
-		ifname=""
+	if [ "$mlo" -eq 1 ]; then
+		if [ "$is_sta" -eq 1 ]; then
+			mld_ifname="${ifname:-sta-mld0}"
+			ifname=""
+		elif [ "$mode" = "ap" ] || [ "$mode" = "ap-wds" ]; then
+			mld_ifname="${ifname:-ap-mld0}"
+			ifname=""
+		fi
 	fi
 
 	if [ -z "$ifname" ]; then
@@ -654,16 +762,37 @@ mac80211_setup_vif() {
 	fi
 
 	local resolved_mld_mac=""
-	if [ -n "$mld_ifname" ] && [ -f "/var/run/hostapd-${link_ifname}.conf" ]; then
-		resolved_mld_mac=$(sed -n 's/^mld_mac_addr=//p' "/var/run/hostapd-${link_ifname}.conf" 2>/dev/null | head -n 1)
+	if [ -n "$mld_ifname" ]; then
+		if [ "$is_sta" -eq 1 ] && [ -f "/var/run/wpa_supplicant-${link_ifname}.conf" ]; then
+			resolved_mld_mac=$(sed -n 's/^sta_mld_addr=//p' "/var/run/wpa_supplicant-${link_ifname}.conf" 2>/dev/null | head -n 1)
+		elif [ -f "/var/run/hostapd-${link_ifname}.conf" ]; then
+			resolved_mld_mac=$(sed -n 's/^mld_mac_addr=//p' "/var/run/hostapd-${link_ifname}.conf" 2>/dev/null | head -n 1)
+		fi
 	fi
 
 	local target_mode=""
 	[ "$mode" = "ap" ] || [ "$mode" = "ap-wds" ] && target_mode=$(get_target_hwmode "$__netifd_device" "$link_ifname")
 
 	if [ -n "$resolved_mld_mac" ]; then
-		# Ensure master MLD netdev exists before creating the physical link VDEV
-		ensure_mld_netdev "$mld_ifname" "$resolved_mld_mac" "$br"
+		if [ "$is_sta" -eq 1 ]; then
+			local sta_br=""
+			if [ "${extap:-0}" -eq 1 ] || [ "${wds:-0}" -eq 1 ] || [ "$network" = "lan" ]; then
+				sta_br="$br"
+			fi
+			ensure_mld_netdev "$mld_ifname" "$resolved_mld_mac" "$sta_br" "managed"
+			ensure_vap_netdev "$__netifd_device" "$link_ifname" "$mode" "$macaddr" "$target_mode" "$channel" "$resolved_mld_mac"
+			if [ "${extap:-0}" -eq 1 ]; then
+				[ -x /usr/sbin/cfg80211tool ] && /usr/sbin/cfg80211tool "$link_ifname" extap 1 2>/dev/null || true
+				[ -e /proc/sys/net/ecm/src_interface_check ] && echo 0 > /proc/sys/net/ecm/src_interface_check
+			fi
+			restart_mld_supplicant_instance "$mld_ifname" "$resolved_mld_mac" "$link_ifname" "$__netifd_device" "$sta_br" "$extap"
+			bind_sta_network_device "$network" "$mld_ifname"
+			mac80211_apply_txpower "$__netifd_device" "$link_ifname" "$txpower"
+			wireless_add_vif "$vif" "$mld_ifname"
+			return 0
+		fi
+		# Ensure master AP MLD netdev exists before creating the physical link VDEV
+		ensure_mld_netdev "$mld_ifname" "$resolved_mld_mac" "$br" "__ap"
 		ensure_vap_netdev "$__netifd_device" "$link_ifname" "$mode" "$macaddr" "$target_mode" "$channel" "$resolved_mld_mac"
 		restart_mld_hostapd_instance "$mld_ifname" "$resolved_mld_mac" "$link_ifname" "$__netifd_device" "$target_mode" "$txpower"
 		wireless_add_vif "$vif" "$mld_ifname"
@@ -673,20 +802,13 @@ mac80211_setup_vif() {
 	# Non-MLO path (including fallback if only one MLO radio is enabled)
 	ensure_vap_netdev "$__netifd_device" "$link_ifname" "$mode" "$macaddr" "$target_mode" "$channel" ""
 
-	if [ "$mode" = "sta" ] || [ "$mode" = "sta-wds" ]; then
+	if [ "$is_sta" -eq 1 ]; then
 		local sta_br=""
-		if [ "${extap:-0}" -eq 1 ] || [ "$mode" = "sta-wds" ] || [ "${wds:-0}" -eq 1 ] || [ "$network" = "lan" ]; then
+		if [ "${extap:-0}" -eq 1 ] || [ "${wds:-0}" -eq 1 ] || [ "$network" = "lan" ]; then
 			sta_br="$br"
 		fi
 		restart_supplicant_instance "$link_ifname" "$sta_br" "$extap"
-		if [ -n "$network" ] && [ "$network" != "lan" ] && uci -q get "network.${network}" >/dev/null; then
-			local cur_dev=$(uci -q get "network.${network}.device")
-			if [ "$cur_dev" != "$link_ifname" ]; then
-				uci -q set "network.${network}.device=$link_ifname"
-				uci commit network
-				ubus call network reload 2>/dev/null || true
-			fi
-		fi
+		bind_sta_network_device "$network" "$link_ifname"
 	else
 		restart_hostapd_instance "$link_ifname" "$br" "$target_mode" "$channel"
 	fi
@@ -755,29 +877,21 @@ drv_mac80211_setup() {
 	# Terminate any leftover daemons whose configs no longer exist (e.g. interface disabled)
 	for ifname in "${prefix}" "${prefix}1" "${prefix}2" "${prefix}3"; do
 		if [ ! -f "/var/run/hostapd-${ifname}.conf" ]; then
-			local cur_mld=$(get_iface_mld_addr "$ifname")
-			stop_iface_daemons "$ifname"
+			stop_iface_daemons "$ifname" hostapd
 			rm -f "/var/run/mld-link-${ifname}.env"
+		fi
+		if [ ! -f "/var/run/wpa_supplicant-${ifname}.conf" ]; then
+			stop_iface_daemons "$ifname" wpa
+			rm -f "/var/run/mld-sta-${ifname}.env"
+		fi
+		if [ ! -f "/var/run/hostapd-${ifname}.conf" ] && [ ! -f "/var/run/wpa_supplicant-${ifname}.conf" ]; then
+			local cur_mld=$(get_iface_mld_addr "$ifname")
 			if [ -d "/sys/class/net/${ifname}" ]; then
 				ip link set "$ifname" nomaster 2>/dev/null || true
 				ip link set "$ifname" down 2>/dev/null || true
 				if [ -n "$cur_mld" ] || { [ "$ifname" != "ath0" ] && [ "$ifname" != "ath1" ]; }; then
 					iw dev "$ifname" del 2>/dev/null || true
 					[ -z "$cur_mld" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
-				fi
-			fi
-		fi
-		if [ ! -f "/var/run/wpa_supplicant-${ifname}.conf" ]; then
-			local spid=$(cat "/var/run/wpa_supplicant-${ifname}.pid" 2>/dev/null)
-			[ -n "$spid" ] && kill -9 $spid 2>/dev/null || true
-			pkill -9 -f "wpa_supplicant.*${ifname}" 2>/dev/null || true
-			rm -f "/var/run/wpa_supplicant-${ifname}.pid" "/var/run/wpa_supplicant-${ifname}.conf.active" "/var/run/wpa_supplicant/${ifname}"
-			if [ -d "/sys/class/net/${ifname}" ]; then
-				ip link set "$ifname" nomaster 2>/dev/null || true
-				ip link set "$ifname" down 2>/dev/null || true
-				if [ "$ifname" != "ath0" ] && [ "$ifname" != "ath1" ]; then
-					iw dev "$ifname" del 2>/dev/null || true
-					wlanconfig "$ifname" destroy 2>/dev/null || true
 				fi
 			fi
 		fi
@@ -793,6 +907,14 @@ drv_mac80211_setup() {
 			rm -f "$mld_pidf"
 		done
 		for mld_dev in /sys/class/net/ap-mld* /sys/class/net/hostap_mld*; do
+			[ -d "$mld_dev" ] || continue
+			# Never invoke down/del on QSDK MLD netdev (causes kernel panic); nomaster is sufficient
+			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
+		done
+	fi
+	if ! grep -q "^sta_mld_addr=" /var/run/wpa_supplicant-ath*.conf 2>/dev/null; then
+		local mld_dev
+		for mld_dev in /sys/class/net/sta-mld*; do
 			[ -d "$mld_dev" ] || continue
 			# Never invoke down/del on QSDK MLD netdev (causes kernel panic); nomaster is sufficient
 			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
@@ -892,23 +1014,30 @@ drv_mac80211_teardown() {
 	fi
 	rm -f "/var/run/mac80211-${wlandev}.init"
 
-	local had_mld=0
+	local had_ap_mld=0 had_sta_mld=0
 	local mld_pidf
 	for mld_pidf in /var/run/hostapd-mld-*.pid; do
 		[ -f "$mld_pidf" ] || continue
 		local mpid=$(cat "$mld_pidf" 2>/dev/null)
 		[ -n "$mpid" ] && kill -9 "$mpid" 2>/dev/null || true
 		rm -f "$mld_pidf"
-		had_mld=1
+		had_ap_mld=1
 	done
 
 	# Stop daemons and clean up VAPs for this radio
 	for ifname in "${prefix}" "${prefix}1" "${prefix}2" "${prefix}3"; do
 		local cur_mld=$(get_iface_mld_addr "$ifname")
-		[ -n "$cur_mld" ] && had_mld=1
+		if [ -n "$cur_mld" ]; then
+			if [ "$ifname" = "${prefix}" ]; then
+				had_ap_mld=1
+			else
+				had_sta_mld=1
+			fi
+		fi
 
 		stop_iface_daemons "$ifname"
-		rm -f "/var/run/hostapd-${ifname}.conf" "/var/run/wpa_supplicant-${ifname}.conf" "/var/run/mld-link-${ifname}.env"
+		rm -f "/var/run/hostapd-${ifname}.conf" "/var/run/wpa_supplicant-${ifname}.conf" \
+			"/var/run/mld-link-${ifname}.env" "/var/run/mld-sta-${ifname}.env"
 
 		if [ -d "/sys/class/net/${ifname}" ]; then
 			ip link set "$ifname" nomaster 2>/dev/null || true
@@ -920,9 +1049,17 @@ drv_mac80211_teardown() {
 		fi
 	done
 
-	if [ "$had_mld" -eq 1 ]; then
+	if [ "$had_ap_mld" -eq 1 ]; then
 		local mld_dev
 		for mld_dev in /sys/class/net/ap-mld* /sys/class/net/hostap_mld*; do
+			[ -d "$mld_dev" ] || continue
+			# Never invoke down/del on QSDK MLD netdev (causes kernel panic)
+			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
+		done
+	fi
+	if [ "$had_sta_mld" -eq 1 ]; then
+		local mld_dev
+		for mld_dev in /sys/class/net/sta-mld*; do
 			[ -d "$mld_dev" ] || continue
 			# Never invoke down/del on QSDK MLD netdev (causes kernel panic)
 			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true

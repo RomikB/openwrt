@@ -271,8 +271,10 @@ qcawifi_get_target_mode() {
 
 # Derive a deterministic locally-administered MLD MAC address from eth0/br-lan/wifi0
 # matching QSDK mld_macaddr convention (sets bit 1 of first octet).
+# For STA roles, bit 2 (0x04) is toggled so sta-mld* never collides with ap-mld*.
 qcawifi_resolve_mld_mac() {
 	local explicit_mac="$1"
+	local role="${2:-ap}"
 	if [ -n "$explicit_mac" ]; then
 		echo "$explicit_mac"
 		return 0
@@ -286,16 +288,26 @@ qcawifi_resolve_mld_mac() {
 			[ -n "$base_mac" ] && break
 		fi
 	done
-	[ -z "$base_mac" ] && { echo "02:00:00:00:00:01"; return 0; }
+	[ -z "$base_mac" ] && {
+		case "$role" in
+			sta|sta-wds|sta-extap) echo "06:00:00:00:00:01" ;;
+			*)                     echo "02:00:00:00:00:01" ;;
+		esac
+		return 0
+	}
 
-	local b0 b1 b2 b3 b4 b5 b0_hex mld_mac
+	local b0 b1 b2 b3 b4 b5 b0_val b0_hex mld_mac
 	b0=$(echo "$base_mac" | cut -d: -f1)
 	b1=$(echo "$base_mac" | cut -d: -f2)
 	b2=$(echo "$base_mac" | cut -d: -f3)
 	b3=$(echo "$base_mac" | cut -d: -f4)
 	b4=$(echo "$base_mac" | cut -d: -f5)
 	b5=$(echo "$base_mac" | cut -d: -f6)
-	b0_hex=$(printf "%02x" $(( 0x$b0 | 0x02 )))
+	b0_val=$(( 0x$b0 | 0x02 ))
+	case "$role" in
+		sta|sta-wds|sta-extap) b0_val=$(( b0_val ^ 0x04 )) ;;
+	esac
+	b0_hex=$(printf "%02x" $b0_val)
 	mld_mac="${b0_hex}:${b1}:${b2}:${b3}:${b4}:${b5}"
 
 	# Ensure MLD MAC never collides with physical radio MACs
@@ -308,7 +320,7 @@ qcawifi_resolve_mld_mac() {
 	echo "$mld_mac"
 }
 
-# Collect active MLO link metadata for an AP wifi-iface section.
+# Collect active MLO link metadata for an AP or STA wifi-iface section.
 # Expects UCI wireless already loaded (config_load wireless).
 # Sets: QC_MLD_ACTIVE, QC_MLD_MAC, QC_MLD_DEVS, QC_MLD_LINK_MACS, QC_MLD_LINK_IDS, QC_MLD_LINK_COUNT
 qcawifi_eval_mld_iface() {
@@ -327,7 +339,10 @@ qcawifi_eval_mld_iface() {
 	config_get mode "$iface" mode "ap"
 	config_get_bool if_disabled "$iface" disabled 0
 	[ "$mlo" -ne 1 ] || [ "$if_disabled" -eq 1 ] && return 0
-	[ "$mode" != "ap" ] && [ "$mode" != "ap-wds" ] && return 0
+	case "$mode" in
+		ap|ap-wds|sta|sta-wds|sta-extap) ;;
+		*) return 0 ;;
+	esac
 
 	config_get devs "$iface" device ""
 	[ -z "$devs" ] && return 0
@@ -354,7 +369,7 @@ qcawifi_eval_mld_iface() {
 	[ -z "$explicit_mac" ] && config_get explicit_mac "$iface" macaddr ""
 
 	QC_MLD_ACTIVE=1
-	QC_MLD_MAC=$(qcawifi_resolve_mld_mac "$explicit_mac")
+	QC_MLD_MAC=$(qcawifi_resolve_mld_mac "$explicit_mac" "$mode")
 	QC_MLD_DEVS="radio0 radio1"
 	QC_MLD_LINK_MACS="${mac_5g} ${mac_2g}"
 	QC_MLD_LINK_IDS="1 0"

@@ -5,6 +5,7 @@
 #
 
 . /lib/functions.sh
+. /lib/wifi/qcawifi_modes.sh
 
 CONF_DIR="${CONF_DIR:-/var/run}"
 mkdir -p "${CONF_DIR}/wpa_supplicant"
@@ -17,9 +18,20 @@ generate_supplicant_conf() {
 	config_get_bool disabled "$dev" disabled 0
 	config_get_bool if_disabled "$iface" disabled 0
 	config_get mode "$iface" mode "sta"
-	[ "$mode" != "sta" ] && [ "$mode" != "sta-wds" ] && return 0
+	case "$mode" in
+		sta|sta-wds|sta-extap) ;;
+		*) return 0 ;;
+	esac
+
+	# Check whether this STA interface operates in Multi-Link (MLO) mode
+	qcawifi_eval_mld_iface "$iface"
 
 	config_get ifname "$iface" ifname ""
+	local mld_ifname=""
+	if [ "$QC_MLD_ACTIVE" -eq 1 ]; then
+		mld_ifname="${ifname:-sta-mld0}"
+		ifname=""
+	fi
 	[ -z "$ifname" ] && {
 		if [ "$dev" = "radio0" ]; then
 			ifname="ath01"
@@ -56,11 +68,25 @@ generate_supplicant_conf() {
 	{
 		echo "ctrl_interface=${ctrl_dir}"
 		echo "update_config=1"
+		if [ "$QC_MLD_ACTIVE" -eq 1 ]; then
+			local pref_assoc=0
+			[ "$dev" = "radio1" ] && pref_assoc=1
+			echo "sta_mld_addr=${QC_MLD_MAC}"
+			echo "num_mlo_links=${QC_MLD_LINK_COUNT}"
+			echo "preferred_assoc_link=${pref_assoc}"
+			echo "mld_ifname=${mld_ifname}"
+		fi
 		echo ""
 		echo "network={"
 		echo "	scan_ssid=1"
 		[ -n "$ssid" ] && echo "	ssid=\"${ssid}\""
-		[ -n "$bssid" ] && echo "	bssid=${bssid}"
+		if [ -n "$bssid" ]; then
+			if [ "$QC_MLD_ACTIVE" -eq 1 ]; then
+				echo "	preferred_ap_mld_addr=${bssid}"
+			else
+				echo "	bssid=${bssid}"
+			fi
+		fi
 		[ -n "$scan_freq" ] && echo "	scan_freq=${scan_freq}"
 
 		case "$encryption" in
