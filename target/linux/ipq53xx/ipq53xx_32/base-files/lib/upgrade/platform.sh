@@ -3,8 +3,6 @@
 # Platform upgrade script for Xiaomi Router BE3600 (RD15/RD16)
 #
 
-RAMFS_COPY_BIN="nvram"
-
 platform_check_image() {
 	local magic="$(get_magic_long "$1")"
 
@@ -15,40 +13,48 @@ platform_check_image() {
 	return 1
 }
 
+platform_get_target_part() {
+	local arg part
+
+	for arg in $(cat /proc/cmdline); do
+		case "$arg" in
+			ubi.mtd=*)
+				part="${arg#ubi.mtd=}"
+				part="${part%%,*}"
+				case "$part" in
+					rootfs|rootfs_1)
+						echo "$part"
+						return 0
+						;;
+				esac
+				;;
+		esac
+	done
+
+	return 1
+}
+
 platform_pre_upgrade() {
-	# Handle configuration backup in persistent /data partition
-	if [ -f /tmp/sysupgrade.tgz ] && [ -d /data ]; then
-		cp -f /tmp/sysupgrade.tgz /data/sysupgrade.tgz
-		sync
-	else
-		rm -f /data/sysupgrade.tgz
-	fi
+	# Configuration backup is preserved in RAM and restored to rootfs_data in platform_copy_config()
+	[ -d /data ] && rm -f /data/sysupgrade.tgz 2>/dev/null || true
 }
 
 platform_do_upgrade() {
-	local boot_flag="$(nvram get flag_boot_rootfs 2>/dev/null)"
-	local target_part=""
+	local target_part="$(platform_get_target_part)"
 
-	case "$boot_flag" in
-		0)
-			target_part="rootfs"
-			;;
-		1)
-			target_part="rootfs_1"
-			;;
-		*)
-			echo "Error: unable to determine active slot via nvram (flag_boot_rootfs='$boot_flag')"
-			return 1
-			;;
-	esac
+	[ -z "$target_part" ] && {
+		echo "Error: unable to determine active slot from /proc/cmdline (expected ubi.mtd=rootfs or ubi.mtd=rootfs_1)"
+		return 1
+	}
 
 	local target_mtd="$(find_mtd_index "$target_part")"
+
 	[ -z "$target_mtd" ] && {
 		echo "Error: target partition $target_part not found!"
 		return 1
 	}
 
-	echo "Flashing firmware into active Slot $boot_flag ($target_part, /dev/mtd${target_mtd})..."
+	echo "Flashing firmware into $target_part (/dev/mtd${target_mtd})..."
 
 	# Detach UBI from target MTD (with force detach for active slot)
 	ubidetach -f -m "$target_mtd" 2>/dev/null || ubidetach -m "$target_mtd"
@@ -61,6 +67,29 @@ platform_do_upgrade() {
 	ubiformat "/dev/mtd${target_mtd}" -f - -S "$ubi_size" -s 2048 -O 2048 -y < "$1"
 	local ret=$?
 
+	if [ "$ret" -eq 0 ]; then
+		ubiattach -m "$target_mtd" -O 2048 2>/dev/null || true
+	fi
+
 	sync
 	return $ret
+}
+
+platform_copy_config() {
+	local target_part="$(platform_get_target_part)"
+	[ -z "$target_part" ] && return 1
+
+	local target_mtd="$(find_mtd_index "$target_part")"
+
+	[ -z "$target_mtd" ] && return 1
+
+	CI_UBIPART="$target_part"
+	CI_ROOTPART="ubi_rootfs"
+
+	if [ -z "$(nand_find_ubi "$CI_UBIPART")" ]; then
+		ubiattach -m "$target_mtd" -O 2048 || return 1
+	fi
+
+	nand_restore_config "$UPGRADE_BACKUP"
+	sync
 }

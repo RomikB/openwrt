@@ -1,0 +1,13 @@
+# Copyright (C) 2026 OpenWrt.org
+# Skip vendor 39_mount_ubi_data when the overlay MTD partition is absent (merged into rootfs).
+# Prevents do_data_mnt_fail() from triggering an infinite reboot loop in preinit.
+
+do_mount_data() {
+	grep -wqs '"overlay"' /proc/mtd || return 0
+
+	if [ "$pi_overlay_fs_type" = "ubifs" ]; then
+		find_mount_ubi_data && pi_mount_skip_next=true
+	elif [ "$pi_overlay_fs_type" = "jffs2" ]; then
+		find_mount_jffs2_data && pi_mount_skip_next=true
+	fi
+}
