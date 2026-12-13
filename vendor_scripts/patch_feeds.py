@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import os
 import sys
-import re
 import glob
 import subprocess
 
@@ -150,10 +149,6 @@ def main():
     luci_app_podkop_makefile = os.path.join(repo_root, "feeds/podkop/luci-app-podkop/Makefile")
     patch_luci_app_podkop_makefile(luci_app_podkop_makefile)
 
-    # Patch package/addons/luci-theme-argon Makefile (use uclient-fetch instead of heavy GNU wget)
-    argon_makefile = os.path.join(repo_root, "package/addons/luci-theme-argon/Makefile")
-    patch_argon_makefile(argon_makefile)
-
     # Patch feeds/forkop apply.uc (remove unsupported interval flags on concatenated sets for Linux 5.4)
     forkop_apply_uc = os.path.join(repo_root, "feeds/forkop/forkop/files/usr/lib/nft/apply.uc")
     patch_forkop_apply_uc(forkop_apply_uc)
@@ -173,63 +168,59 @@ def patch_forkop_apply_uc(apply_uc_path):
     with open(apply_uc_path, 'r', encoding='utf-8') as f:
         content = f.read()
 
+    replacements = [
+        (
+            "IPV4_PORT_SET",
+            'const IPV4_PORT_SET = "{ type ipv4_addr . inet_service; flags interval; auto-merge; }";',
+            'const IPV4_PORT_SET = "{ type ipv4_addr . inet_service; }";',
+        ),
+        (
+            "IPV6_PORT_SET",
+            'const IPV6_PORT_SET = "{ type ipv6_addr . inet_service; flags interval; auto-merge; }";',
+            'const IPV6_PORT_SET = "{ type ipv6_addr . inet_service; }";',
+        ),
+        (
+            "IPV4_PROTO_PORT_SET",
+            'const IPV4_PROTO_PORT_SET = "{ type ipv4_addr . inet_proto . inet_service; flags interval; auto-merge; }";',
+            'const IPV4_PROTO_PORT_SET = "{ type ipv4_addr . inet_proto . inet_service; }";',
+        ),
+        (
+            "IPV6_PROTO_PORT_SET",
+            'const IPV6_PROTO_PORT_SET = "{ type ipv6_addr . inet_proto . inet_service; flags interval; auto-merge; }";',
+            'const IPV6_PROTO_PORT_SET = "{ type ipv6_addr . inet_proto . inet_service; }";',
+        ),
+        (
+            "ensure_bridge_netfilter_disabled",
+            'function ensure_bridge_netfilter_disabled() {\n'
+            '    if (index(exec.output([ "lsmod" ]) ?? "", "br_netfilter") < 0 ||\n'
+            '        trim(exec.output([ "sysctl", "-n", "net.bridge.bridge-nf-call-iptables" ]) ?? "") != "1")',
+            'function ensure_bridge_netfilter_disabled() {\n'
+            '    if (trim(exec.output([ "sysctl", "-n", "net.bridge.bridge-nf-call-iptables" ]) ?? "") != "1")',
+        ),
+    ]
+
     changed = False
-    old_v4 = 'return nft_create_set(table, name, "{ type ipv4_addr . inet_service; flags interval; auto-merge; }");'
-    new_v4 = 'return nft_create_set(table, name, "{ type ipv4_addr . inet_service; }");'
-    if old_v4 in content:
-        content = content.replace(old_v4, new_v4, 1)
-        changed = True
-
-    old_v6 = 'return nft_create_set(table, name, "{ type ipv6_addr . inet_service; flags interval; auto-merge; }");'
-    new_v6 = 'return nft_create_set(table, name, "{ type ipv6_addr . inet_service; }");'
-    if old_v6 in content:
-        content = content.replace(old_v6, new_v6, 1)
-        changed = True
-
-    old_bridge_lsmod = """function ensure_bridge_netfilter_disabled() {
-    if (index(command_output_from_args([ "lsmod" ]), "br_netfilter") < 0)
-        return true;
-
-    if (trim(command_output_from_args([ "sysctl", "-n", "net.bridge.bridge-nf-call-iptables" ])) != "1")"""
-
-    new_bridge_lsmod = """function ensure_bridge_netfilter_disabled() {
-    if (trim(command_output_from_args([ "sysctl", "-n", "net.bridge.bridge-nf-call-iptables" ])) != "1")"""
-
-    if old_bridge_lsmod in content:
-        content = content.replace(old_bridge_lsmod, new_bridge_lsmod, 1)
-        changed = True
+    missing = []
+    for label, old, new in replacements:
+        if old in content:
+            content = content.replace(old, new, 1)
+            changed = True
+        elif new not in content:
+            missing.append(label)
 
     if changed:
         with open(apply_uc_path, 'w', encoding='utf-8') as f:
             f.write(content)
+
+    if missing:
+        print(f"[patch_feeds] Warning: Target blocks not found in {apply_uc_path}: {', '.join(missing)}")
+        return False
+
+    if changed:
         print(f"[patch_feeds] Successfully patched: {apply_uc_path} (Linux 5.4 concatenated sets and bridge-nf compatibility)")
-        return True
     else:
-        print(f"[patch_feeds] Already patched or target blocks not found: {apply_uc_path}")
-        return True
-
-def patch_argon_makefile(makefile_path):
-    if not os.path.isfile(makefile_path):
-        print(f"[patch_feeds] Note: {makefile_path} not found, skipping.")
-        return False
-
-    with open(makefile_path, 'r', encoding='utf-8') as f:
-        content = f.read()
-
-    if "+uclient-fetch" in content and "+!USE_APK:wget" not in content and "+wget-ssl" not in content:
-        print(f"[patch_feeds] Already patched: {makefile_path}")
-        return True
-
-    pattern = r'(?:\+USE_APK:wget-any\s+\+!USE_APK:wget|\+wget-ssl)'
-    if re.search(pattern, content):
-        content = re.sub(pattern, '+uclient-fetch', content, count=1)
-        with open(makefile_path, 'w', encoding='utf-8') as f:
-            f.write(content)
-        print(f"[patch_feeds] Successfully patched: {makefile_path} (use uclient-fetch instead of GNU wget)")
-        return True
-    else:
-        print(f"[patch_feeds] Warning: Target block not found in {makefile_path}")
-        return False
+        print(f"[patch_feeds] Already patched: {apply_uc_path}")
+    return True
 
 def apply_patch_file(target_dir, patch_path):
     patch_name = os.path.basename(patch_path)

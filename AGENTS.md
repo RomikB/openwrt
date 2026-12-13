@@ -16,12 +16,12 @@
   * `target/linux/ipq53xx/ipq53xx_32/` — единый сабтаргет для Xiaomi Router BE3600 (RD15 и RD16) на базе архитектуры Qualcomm Cortex-A7 (IPQ5332).
 * **Профили сборки (`target/linux/ipq53xx/image/ipq53xx_32.mk`)**:
   * **RD15** (DTS: `ipq5332-rd15`, пакет 2.5G PHY `kmod-yt-phy-driver`, прошивка `qca-firmware-vendor-rd15`, FIT `miwifirom = 1.0.87`):
-    * `xiaomi-rd15-qsdk` — чистый релизный профиль. **Основной релизный профиль**.
-    * `xiaomi-rd15-qsdk-singbox` — профиль со встроенным sing-box, полным стеком модулей ядра для Podkop/Forkop (TPROXY, socket, NAT, BBR, inet/netlink-diag, TUN), Zapret2 и AmneziaWG.
-    * `xiaomi-rd15-qsdk-dev` — профиль разработчика (открытый WAN-доступ SSH/HTTP/HTTPS/iperf3, утилиты `iperf3`, `htop`, `tcpdump`, пакет `rd15-dev-mode`, тестовый стенд стокового Wi-Fi `wifi-stock-test`).
+    * `xiaomi-rd15` — чистый релизный профиль. **Основной релизный профиль**.
+    * `xiaomi-rd15-singbox` — профиль со встроенным sing-box, полным стеком модулей ядра для Podkop/Forkop (TPROXY, socket, NAT, BBR, inet/netlink-diag, TUN), Zapret2 и AmneziaWG.
+    * `xiaomi-rd15-dev` — профиль разработчика (открытый WAN-доступ SSH/HTTP/HTTPS/iperf3, утилиты `iperf3`, `htop`, `tcpdump`, пакет `rd15-dev-mode`, тестовый стенд стокового Wi-Fi `wifi-stock-test`).
   * **RD16** (DTS: `ipq5332-rd16`, без `kmod-yt-phy-driver`, прошивка `qca-firmware-vendor-rd16`, FIT `miwifirom = 1.0.34`):
-    * `xiaomi-rd16-qsdk` — чистый релизный профиль.
-    * `xiaomi-rd16-qsdk-singbox` — профиль со встроенным sing-box и стеком обхода блокировок.
+    * `xiaomi-rd16` — чистый релизный профиль.
+    * `xiaomi-rd16-singbox` — профиль со встроенным sing-box и стеком обхода блокировок.
 
 ---
 

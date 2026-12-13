@@ -184,12 +184,7 @@ add_feed_entry() {
 
 add_feed_entry "vendor_feed" "src-link vendor_feed ../vendor_feed"
 add_feed_entry "amneziawg" "src-git amneziawg https://github.com/RomikB/amneziawg-openwrt.git"
-add_feed_entry "forkop" "src-git forkop https://github.com/ushan0v/forkop.git"
+# add_feed_entry "forkop" "src-git forkop https://github.com/ushan0v/forkop.git"
 add_feed_entry "podkop" "src-git podkop https://github.com/itdoginfo/podkop.git"
 add_feed_entry "ruantiblock" "src-git ruantiblock https://github.com/gSpotx2f/ruantiblock_openwrt.git"
 add_feed_entry "zapret2" "src-git zapret2 https://github.com/remittor/zapret-openwrt.git;master"
-
-# Clone and update standalone single-package addons (e.g. LuCI themes)
-if [ -f "vendor_scripts/update_addons.sh" ]; then
-	./vendor_scripts/update_addons.sh
-fi

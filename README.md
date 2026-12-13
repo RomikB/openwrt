@@ -68,9 +68,16 @@ Building this firmware requires the standard OpenWrt compilation tools, as well 
 
 9. Run `make` to compile the toolchain, packages, and firmware images.
 
-   The resulting UBI images will be generated at `bin/targets/ipq53xx/rd15/`:
-   * `openwrt-ipq53xx-rd15-xiaomi-rd15-prebuild-squashfs-factory.ubi` (prebuilt vendor kernel)
-   * `openwrt-ipq53xx-rd15-xiaomi-rd15-qsdk-squashfs-factory.ubi` (native QSDK kernel)
+   The resulting UBI images will be generated at `bin/targets/ipq53xx/ipq53xx_32/`:
+   * `openwrt-25.12-<YYYYMMDD>-ipq53xx-ipq53xx_32-xiaomi-rd15-squashfs-factory.ubi`
+   * `openwrt-25.12-<YYYYMMDD>-ipq53xx-ipq53xx_32-xiaomi-rd15-squashfs-sysupgrade.bin`
+
+### Additional LuCI Themes
+
+Additional themes can be downloaded and installed separately on the router:
+
+* **Argon**: [jerrykuku/luci-theme-argon Releases](https://github.com/jerrykuku/luci-theme-argon/releases)
+* **Aurora**: [eamonxg/luci-theme-aurora Releases](https://github.com/eamonxg/luci-theme-aurora/releases) or [eamonxg package feed](https://openwrt.eamonxg.fun/)
 
 ### Related Repositories
 

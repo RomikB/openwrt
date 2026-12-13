@@ -22,7 +22,7 @@
   * [hostapd_config.sh](../target/linux/ipq53xx/ipq53xx_32/base-files/lib/wifi/hostapd_config.sh) — динамический генератор конфигурации AP из UCI (`ieee80211be`, `send_probe_response=0`, `eht_oper_*`, `puncture_bitmap`).
   * [wpa_supplicant_config.sh](../target/linux/ipq53xx/ipq53xx_32/base-files/lib/wifi/wpa_supplicant_config.sh) — генератор конфигурации STA из UCI.
   * [wifi](../target/linux/ipq53xx/ipq53xx_32/base-files/sbin/wifi) — утилита CLI контроля подсистемы (`wifi reload`, `wifi status`).
-  * `/sbin/wifi-stock-test` — тестовый стенд валидации стокового стека (пакет `rd15-dev-mode` в профиле `xiaomi-rd15-qsdk-dev`, лог 171 вызова в [docs/stock_wifi_driver_trace.md](stock_wifi_driver_trace.md)).
+  * `/sbin/wifi-stock-test` — тестовый стенд валидации стокового стека (пакет `rd15-dev-mode` в профиле `xiaomi-rd15-dev`, лог 171 вызова в [docs/stock_wifi_driver_trace.md](stock_wifi_driver_trace.md)).
 
 ---
 

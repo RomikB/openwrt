@@ -13,7 +13,7 @@
 * **Интерфейсы VAP**: `wl1` (2.4 GHz, `phy1`), `wl0` (5 GHz, `phy2`)
 * **Регуляторный домен**: Китай (`CN`), мощность передатчика до **33 dBm**
 * **Всего перехвачено команд**: 171 вызов
-* **Размещение утилиты в репозитории**: пакет `rd15-dev-mode` (`package/network/config/rd15-dev-mode/files/sbin/wifi-stock-test`), доступный в сборочном профиле `xiaomi-rd15-qsdk-dev`.
+* **Размещение утилиты в репозитории**: пакет `rd15-dev-mode` (`package/network/config/rd15-dev-mode/files/sbin/wifi-stock-test`), доступный в сборочном профиле `xiaomi-rd15-dev`.
 
 ---
 

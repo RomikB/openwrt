@@ -68,8 +68,10 @@ define Build/fit-rd16
 	@mv $@.new $@
 endef
 
+# --- Xiaomi Router BE3600 (RD15 with 2.5G port) ---
 define Device/xiaomi-rd15
 	DEVICE_MODEL := Router BE3600 (RD15)
+	DEVICE_TITLE := Xiaomi BE3600
 	SUPPORTED_DEVICES := qcom,ipq5332-ap-mi04.1-c2 xiaomi,be3600 xiaomi,rd15
 	DEVICE_DTS := ipq5332-rd15
 	DEVICE_DTS_DIR := $(TOPDIR)/target/linux/ipq53xx/ipq53xx_32
@@ -81,9 +83,26 @@ define Device/xiaomi-rd15
 	UBINIZE_PARTS := kernel=:$(KDIR)/$$(DEVICE_NAME)-kernel.bin
 	DEVICE_PACKAGES := $(QSDK_PACKAGES) kmod-yt-phy-driver qca-firmware-vendor-rd15
 endef
+TARGET_DEVICES += xiaomi-rd15
 
+define Device/xiaomi-rd15-singbox
+	$(call Device/xiaomi-rd15)
+	DEVICE_TITLE := Xiaomi BE3600 (singbox)
+	DEVICE_PACKAGES += $(SINGBOX_PACKAGES)
+endef
+TARGET_DEVICES += xiaomi-rd15-singbox
+
+define Device/xiaomi-rd15-dev
+	$(call Device/xiaomi-rd15)
+	DEVICE_TITLE := Xiaomi BE3600 (dev profile)
+	DEVICE_PACKAGES += $(DEV_PACKAGES)
+endef
+TARGET_DEVICES += xiaomi-rd15-dev
+
+# --- Xiaomi Router BE3600 (RD16 with 4x 1G ports) ---
 define Device/xiaomi-rd16
 	DEVICE_MODEL := Router BE3600 (RD16)
+	DEVICE_TITLE := Xiaomi BE3600 RD16
 	SUPPORTED_DEVICES := qcom,ipq5332-ap-mi04.1-c2 xiaomi,be3600-rd16 xiaomi,rd16
 	DEVICE_DTS := ipq5332-rd16
 	DEVICE_DTS_DIR := $(TOPDIR)/target/linux/ipq53xx/ipq53xx_32
@@ -95,38 +114,11 @@ define Device/xiaomi-rd16
 	UBINIZE_PARTS := kernel=:$(KDIR)/$$(DEVICE_NAME)-kernel.bin
 	DEVICE_PACKAGES := $(QSDK_PACKAGES) qca-firmware-vendor-rd16
 endef
+TARGET_DEVICES += xiaomi-rd16
 
-# --- Xiaomi Router BE3600 (RD15 with 2.5G port) ---
-define Device/xiaomi-rd15-qsdk
-	$(call Device/xiaomi-rd15)
-	DEVICE_TITLE := Xiaomi BE3600 (native QSDK kernel)
-endef
-TARGET_DEVICES += xiaomi-rd15-qsdk
-
-define Device/xiaomi-rd15-qsdk-singbox
-	$(call Device/xiaomi-rd15)
-	DEVICE_TITLE := Xiaomi BE3600 (native QSDK kernel, singbox)
+define Device/xiaomi-rd16-singbox
+	$(call Device/xiaomi-rd16)
+	DEVICE_TITLE := Xiaomi BE3600 RD16 (singbox)
 	DEVICE_PACKAGES += $(SINGBOX_PACKAGES)
 endef
-TARGET_DEVICES += xiaomi-rd15-qsdk-singbox
-
-define Device/xiaomi-rd15-qsdk-dev
-	$(call Device/xiaomi-rd15)
-	DEVICE_TITLE := Xiaomi BE3600 (native QSDK kernel, dev profile)
-	DEVICE_PACKAGES += $(DEV_PACKAGES)
-endef
-TARGET_DEVICES += xiaomi-rd15-qsdk-dev
-
-# --- Xiaomi Router BE3600 (RD16 with 4x 1G ports) ---
-define Device/xiaomi-rd16-qsdk
-	$(call Device/xiaomi-rd16)
-	DEVICE_TITLE := Xiaomi BE3600 RD16 (native QSDK kernel)
-endef
-TARGET_DEVICES += xiaomi-rd16-qsdk
-
-define Device/xiaomi-rd16-qsdk-singbox
-	$(call Device/xiaomi-rd16)
-	DEVICE_TITLE := Xiaomi BE3600 RD16 (native QSDK kernel, singbox)
-	DEVICE_PACKAGES += $(SINGBOX_PACKAGES)
-endef
-TARGET_DEVICES += xiaomi-rd16-qsdk-singbox
+TARGET_DEVICES += xiaomi-rd16-singbox

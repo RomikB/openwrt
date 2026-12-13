@@ -66,17 +66,17 @@
 
 ## 4. Профили сборки
 
-В сборочной конфигурации `target/linux/ipq53xx/image/rd15.mk` (и `rd16.mk`) сборка осуществляется на базе нативного ядра QSDK 12.5:
+В сборочной конфигурации `target/linux/ipq53xx/image/ipq53xx_32.mk` сборка осуществляется на базе нативного ядра QSDK 12.5:
 
-1. **Чистый релизный профиль (`xiaomi-rd15-qsdk`):**
+1. **Чистый релизный профиль (`xiaomi-rd15` / `xiaomi-rd16`):**
    * Максимально легковесный и чистый образ: содержит аппаратный стек, драйверы, LuCI и системные утилиты без предустановленных средств обхода блокировок.
-   * `xiaomi-rd15-qsdk` — основная открытая сборка с нативным ядром QSDK 12.5.
+   * `xiaomi-rd15` — основная открытая сборка с нативным ядром QSDK 12.5.
 
 2. **Профили проксирования и VPN (`*-singbox`):**
-   * `xiaomi-rd15-*-singbox`: включает облегченный `sing-box`, BBR, полный стек модулей ядра Netfilter/маршрутизации для работы Podkop и Forkop (`kmod-nft-tproxy`, `kmod-nft-socket`, `kmod-nft-nat`, `kmod-inet-diag`, `kmod-netlink-diag`, `kmod-tun`), а также Zapret2 и AmneziaWG. Сами пользовательские пакеты `podkop`, `forkop` и `ruantiblock` собираются модульно (`.ipk`) через `prepare_config.sh` для установки через opkg.
+   * `xiaomi-rd15-singbox` / `xiaomi-rd16-singbox`: включает облегченный `sing-box`, BBR, полный стек модулей ядра Netfilter/маршрутизации для работы Podkop и Forkop (`kmod-nft-tproxy`, `kmod-nft-socket`, `kmod-nft-nat`, `kmod-inet-diag`, `kmod-netlink-diag`, `kmod-tun`), а также Zapret2 и AmneziaWG. Сами пользовательские пакеты `podkop`, `forkop` и `ruantiblock` собираются модульно (`.ipk`) через `prepare_config.sh` для установки через opkg.
 
-3. **`xiaomi-rd15-qsdk-dev` (Профиль разработчика):**
-   * Базируется на профиле `xiaomi-rd15-qsdk` с добавлением мета-пакета `rd15-dev-mode` и диагностических утилит (`iperf3`, `htop`, `tcpdump`).
+3. **`xiaomi-rd15-dev` (Профиль разработчика):**
+   * Базируется на профиле `xiaomi-rd15` с добавлением мета-пакета `rd15-dev-mode` и диагностических утилит (`iperf3`, `htop`, `tcpdump`).
    * Открывает WAN-доступ для стендовой отладки: SSH (`22`), HTTP (`80`), HTTPS (`443`), iperf3 (`5201`), отключает `rfc1918_filter` в `uhttpd`.
 
 

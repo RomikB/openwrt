@@ -59,7 +59,7 @@ endef
 FindDeviceTrees ?= $(notdir $(basename $(shell find $(DTS_DIR)/ -name $(1)*.dtb $(2) 2>/dev/null)))
 
 # For imagebuilder builds, check if debug file exists before copying
-DebugImageName ?= $(KDIR)/vmlinux$(subst openwrt-ipq53xx$(if $(SUBTARGET),-$(SUBTARGET)),,$(IMG_PREFIX)).debug
+DebugImageName ?= $(KDIR)/vmlinux.debug
 DebugFileCheck ?= $(shell if [ -f $(call DebugImageName) ];then echo "1"; fi)
 
 define Image/BuildKernel/template
@@ -80,7 +80,7 @@ define Image/BuildKernel
 endef
 
 define Image/BuildKernel/Initramfs
-	$(CP) $(KDIR)/vmlinux-initramfs$(subst openwrt-ipq53xx$(if $(SUBTARGET),-$(SUBTARGET)),,$(IMG_PREFIX)).debug $(BIN_DIR)/$(IMG_PREFIX)-vmlinux-initramfs.elf
+	$(CP) $(KDIR)/vmlinux-initramfs.debug $(BIN_DIR)/$(IMG_PREFIX)-vmlinux-initramfs.elf
 	$(call Image/BuildKernel/template,FITInitramfs)
 	$(call Image/BuildKernel/$(SUBTARGET),FITInitramfs)
 endef
