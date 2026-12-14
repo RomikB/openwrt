@@ -41,7 +41,7 @@
 | [`Makefile`](../package/boot/uboot-ipq53xx-be3600/Makefile) | `PKG_RELEASE:=1`, источник [`RomikB/u-boot-2016`](https://github.com/RomikB/u-boot-2016.git) (`PKG_SOURCE_VERSION:=1f0979a2f6871eeb93e191e1dc9052a222b83919`), `PKG_TARGETS:=bin`, `PKG_FLAGS:=nonshared`, `DEFAULT:=y if TARGET_ipq53xx_ipq53xx_32` |
 | [`files/ipq5332_be3600_defconfig`](../package/boot/uboot-ipq53xx-be3600/files/ipq5332_be3600_defconfig) | Конфигурация сборки (`CONFIG_IPQ5332_XIAOMI_BE306=y`, `CONFIG_QCA8081_PHY=y`, `CONFIG_YT8821_PHY=y`, `CONFIG_QPIC_SERIAL=y`, `CONFIG_UBI_WRITE=y`, Webfailsafe + DHCPD) |
 | [`files/elftombn.py`](../package/boot/uboot-ipq53xx-be3600/files/elftombn.py) | Упаковка ELF `u-boot` в контейнер MBN v6 с SHA-256 хешами сегментов для SBL1 |
-| [`patches/001`–`011`](../package/boot/uboot-ipq53xx-be3600/patches/) | Набор платформенных патчей (описан в разделе 3) |
+| [`patches/001`–`012`](../package/boot/uboot-ipq53xx-be3600/patches/) | Набор платформенных патчей (описан в разделе 3) |
 
 ### Требования и команды сборки
 1. Загрузчик компилируется **строго выделенным тулчейном ядра GCC 7.5.0** (`KERNEL_CC`, предварительно собирается через `./vendor_scripts/build_kmod_toolchain.sh`) и использует host `dtc` из дерева Linux (`make target/linux/compile`).
@@ -56,7 +56,7 @@
 
 ---
 
-## 3. Патчи (`001`–`011`) и внутреннее устройство
+## 3. Патчи (`001`–`012`) и внутреннее устройство
 
 ### 3.1. Сеть, свитч YT9215S, 2.5G PHY и Webfailsafe (`001`, `004`, `005`, `007`)
 
@@ -88,7 +88,7 @@
 
 * **[`007-webfailsafe-english-ui.patch`](../package/boot/uboot-ipq53xx-be3600/patches/007-webfailsafe-english-ui.patch)**: перевод веб-интерфейса Webfailsafe (`failsafe/html/pig/*`) на английский язык.
 
-### 3.2. Окружение, Dual-Boot, SPI-NAND и cmdline (`002`, `003`, `006`, `008`)
+### 3.2. Окружение, Dual-Boot, SPI-NAND, cmdline и LED (`002`, `003`, `006`, `008`, `012`)
 
 * **[`002-board-rd15-env-ethprime-reset.patch`](../package/boot/uboot-ipq53xx-be3600/patches/002-board-rd15-env-ethprime-reset.patch)**: задаёт `CONFIG_BOOTARGS="console=ttyMSM0,115200n8 earlycon keep_bootcon"` и `CONFIG_EXTRA_ENV_SETTINGS` (`reset_key=43`, `ethprime=eth0`, `bootcmd=bootipq`). *(Ключи `clk_ignore_unused vmalloc=1G` добавляет сам Linux DTB через `bootargs-append`.)*
 * **[`003-qpic-nand-add-um19a0lisw.patch`](../package/boot/uboot-ipq53xx-be3600/patches/003-qpic-nand-add-um19a0lisw.patch)**: добавляет `UM19A0LISW` (`0xb0, 0x15`) в таблицу `qpic_serial_nand_tbl[]` (`drivers/mtd/nand/qpic_nand.c`). Поддержка `W25N01KWZEIG` (`0xef, 0xbe, 0x21`) уже включена в форк `u-boot-2016`.
@@ -98,6 +98,7 @@
   * **Синхронизация `bootargs` и `fsbootargs` в `0:APPSBLENV`**:
     * При загрузке `cmd_bootqca.c` (`update_bootargs()`) склеивает `<bootargs> + " " + <fsbootargs> + " rootwait"`.
     * В `set_fs_bootargs()` (до `update_bootargs()`) проверяется: если `fsbootargs` не совпадает с `ubi.mtd=<активный_слот> root=mtd:ubi_rootfs rootfstype=squashfs` или `bootargs` пуст / содержит устаревший `ubi.mtd=` или `root=mtd:`, переменные обновляются и **однократно** сохраняются в NAND через `saveenv()`. На последующих загрузках при валидном env записи во флеш не происходит. Переменные `flag_dual_rootfs` и `flag_boot_rootfs` не удаляются, что сохраняет совместимость со стоком.
+* **[`012-board-rd15-restore-blue-led-pwm-mux.patch`](../package/boot/uboot-ipq53xx-be3600/patches/012-board-rd15-restore-blue-led-pwm-mux.patch)** (`board/qca/arm/common/fdt_fixup.c`): в `ft_board_setup()` под `#ifdef CONFIG_IPQ5332_XIAOMI_BE306` перед передачей управления ядру возвращает TLMM `GPIO30` (синий LED) из режима обычного GPIO (`func = 0`, выставляемого `led_init()` для Webfailsafe) в режим PWM (`func = 4`, `GPIO_NO_PULL`, `drvstr = 8 mA`, `oe = 0` → `0x000000D0`, побитово совпадает со стоковым U-Boot). Необходимо для совместимости со стоковой прошивкой MiWiFi, в DTB которой для `gpio30` ошибочно указано `function = "pwm2"` вместо `"pwm1"`, из-за чего `pinctrl` ядра пропускает настройку этого пина.
 
 ### 3.3. Безопасное обновление `0:MIBIB`, `bdata` и автомиграция (`009`, `010`, `011`)
 

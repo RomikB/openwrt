@@ -94,7 +94,7 @@
   $\to$ [docs/stock_wifi_driver_trace.md](docs/stock_wifi_driver_trace.md)
 * **Коммутатор Motorcomm YT9215S, сетевой стек, ревизии 2.5G PHY (QCA8081 / YT8821), 4 патча драйвера, DSA**:
   $\to$ [docs/switch_yt9215s.md](docs/switch_yt9215s.md)
-* **Кастомный U-Boot (Webfailsafe), патчи `001`–`011`, безопасная прошивка `0:MIBIB`, автомиграция `bdata` и восстановление (Unbrick)**:
+* **Кастомный U-Boot (Webfailsafe), патчи `001`–`012`, безопасная прошивка `0:MIBIB`, автомиграция `bdata` и восстановление (Unbrick)**:
   $\to$ [docs/custom_uboot_replacement_and_recovery.md](docs/custom_uboot_replacement_and_recovery.md)
 * **Пользовательская инструкция по установке кастомного U-Boot, полной разметки `0:MIBIB` (111.25 MiB) и откату на сток**:
   $\to$ [docs/uboot_install_guide.md](docs/uboot_install_guide.md)
