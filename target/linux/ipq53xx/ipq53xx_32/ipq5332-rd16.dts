@@ -977,7 +977,7 @@
 
 				mux_2 {
 					pins = "gpio30";
-					function = "pwm2";
+					function = "pwm1";
 					drive-strength = <0x08>;
 				};
 			};
