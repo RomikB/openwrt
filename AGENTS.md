@@ -32,6 +32,7 @@
   * **СТРОГО ЗАПРЕЩЕНО** добавлять тяжелые пакеты (`python`, `samba4`, `transmission`, debug symbols, `valgrind`) в `DEFAULT_PACKAGES` в `target.mk`.
   * Размер сжатого SquashFS образа не должен превышать **24–26 МБ**, иначе у пользователя не останется места под сохранение настроек в overlay.
 * **`ubi1` (~20 МБ)**: Монтируется в `/data` и используется для опциональных пакетов пользователя (`opkg -d data`).
+* **Полная разметка с кастомным U-Boot (`vendor_scripts/rd15_mibib_full.conf`)**: При установке `uboot-ipq53xx-be3600` и полной таблицы разделов `0:MIBIB` слот `rootfs` расширяется до **111.25 МБ** (за счёт объединения `rootfs_1`, `crash` и `overlay` с переносом `bdata` в конец флеша `0x3fc..0x3ff`). При этом лимит SquashFS **24–26 МБ** сохраняется обязательным для совместимости со стоковой разметкой.
 
 ### 2.2. Правило двух компиляторов и вермаджик (Vermagic)
 * Стоковый вермаджик: **`5.4.213 SMP preempt mod_unload ARMv7 p2v8`**.
@@ -74,7 +75,8 @@
 | **Патчинг внешних фидов OpenWrt** | `./vendor_scripts/patch_feeds.py` |
 | **Применение defconfig сабтаргета** | `./vendor_scripts/prepare_config.sh [rd15|rd16|all]` *(по умолчанию RD15)* |
 | **Компиляция ядра и образов** | `make target/linux/compile -j$(nproc)` / `make -j$(nproc)` |
-| **Путь к собранным UBI-образам** | `bin/targets/ipq53xx/ipq53xx_32/` |
+| **Сборка кастомного U-Boot и MIBIB** | `make package/boot/uboot-ipq53xx-be3600/compile V=s` |
+| **Путь к собранным UBI, U-Boot и MIBIB** | `bin/targets/ipq53xx/ipq53xx_32/` |
 
 ---
 
@@ -92,10 +94,16 @@
   $\to$ [docs/stock_wifi_driver_trace.md](docs/stock_wifi_driver_trace.md)
 * **Коммутатор Motorcomm YT9215S, сетевой стек, ревизии 2.5G PHY (QCA8081 / YT8821), 4 патча драйвера, DSA**:
   $\to$ [docs/switch_yt9215s.md](docs/switch_yt9215s.md)
+* **Кастомный U-Boot (Webfailsafe), патчи `001`–`011`, безопасная прошивка `0:MIBIB`, автомиграция `bdata` и восстановление (Unbrick)**:
+  $\to$ [docs/custom_uboot_replacement_and_recovery.md](docs/custom_uboot_replacement_and_recovery.md)
+* **Пользовательская инструкция по установке кастомного U-Boot, полной разметки `0:MIBIB` (111.25 MiB) и откату на сток**:
+  $\to$ [docs/uboot_install_guide.md](docs/uboot_install_guide.md)
 * **Архитектура QinQ (802.1ad) для пользовательских VLAN поверх открытого DSA (перспективная доработка)**:
   $\to$ [docs/dsa_qinq_architecture.md](docs/dsa_qinq_architecture.md)
 * **Ядро QSDK 12.5, аудит 18 модулей PPE/ECM/SSDK/Switch, конвейер vendor_feed**:
   $\to$ [docs/kernel_and_vendor_feed.md](docs/kernel_and_vendor_feed.md)
+* **Анализ различий QSDK 12.4 и 12.5, дефекты STA/Rate Control, необходимость отката и матрица тестов**:
+  $\to$ [docs/qsdk12_4_vs_12_5_analysis_and_rollback.md](docs/qsdk12_4_vs_12_5_analysis_and_rollback.md)
 * **Firewall4 (nftables), аппаратный оффлоад PPE/ECM, стенд и методика iperf3**:
   $\to$ [docs/networking_and_firewall.md](docs/networking_and_firewall.md)
 * **Методика и результаты бенчмарков аппаратного ускорения (Qualcomm PPE/ECM, RAM baseline)**:

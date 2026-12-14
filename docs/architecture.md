@@ -27,6 +27,7 @@
 * **`ubi0` (~38 МБ)**: Основной системный раздел. Содержит сжатый образ только для чтения **SquashFS (ROM)** и динамический слой изменений **UBIFS overlay (`rootfs_data`)**.
   * *Критическое ограничение:* Всё, что включено в `DEFAULT_PACKAGES` базового образа, должно с запасом умещаться в этот раздел, оставляя свободное место для сохранения пользовательских настроек `/etc/config`. Крупные пакеты (`samba4`, `transmission`) исключены из базового образа.
 * **`ubi1` (~20 МБ)**: Дополнительный пользовательский MTD-раздел. Монтируется в `/data` и может использоваться для установки сторонних пакетов через `opkg -d data`.
+* **Полная разметка с кастомным U-Boot (`vendor_scripts/rd15_mibib_full.conf`)**: При переходе на кастомный U-Boot (`uboot-ipq53xx-be3600`) и прошивке `openwrt-ipq53xx-xiaomi_rd15-mibib-full.mibib` слоты `rootfs_1`, `crash` и `overlay` объединяются в единый раздел `rootfs` объёмом **111.25 МБ** с автоматическим переносом `bdata` в конец флеша. Детали архитектуры и установки см. в [custom_uboot_replacement_and_recovery.md](custom_uboot_replacement_and_recovery.md) и [uboot_install_guide.md](uboot_install_guide.md).
 
 ---
 
