@@ -1,0 +1,133 @@
+--- a/include/mibib_check.h
++++ b/include/mibib_check.h
+@@ -13,8 +13,11 @@
+ 	u32 nparts;
+ 	u32 mibib_start;	/* 0:MIBIB start, in erase blocks */
+ 	u32 mibib_len;		/* 0:MIBIB length, in erase blocks */
++	u32 bdata_start;	/* bdata start, in erase blocks */
++	u32 bdata_len;		/* bdata length, in erase blocks */
+ 	u32 total_blocks;	/* sum of all partition lengths */
+ 	int bad_copy;		/* copy that failed validation, or -1 */
++	int have_bdata;		/* 1 if bdata partition present */
+ };
+ 
+ /* MSB-first CRC32 (poly 0x04c11db7, init 0, no final xor) used by SBL. */
+--- a/lib/mibib_check.c
++++ b/lib/mibib_check.c
+@@ -129,6 +129,8 @@
+ 	info->nparts = nparts[0];
+ 	tbl = img + MIBIB_PAGE_SIZE + ENTRIES_OFF;
+ 	info->mibib_start = info->mibib_len = 0;
++	info->bdata_start = info->bdata_len = 0;
++	info->have_bdata = 0;
+ 
+ 	for (i = 0; i < info->nparts; i++) {
+ 		const u8 *e = tbl + i * ENTRY_SIZE;
+@@ -160,6 +162,10 @@
+ 			info->mibib_start = start;
+ 			info->mibib_len = len;
+ 			have_mibib = 1;
++		} else if (!strcmp((const char *)e, "bdata")) {
++			info->bdata_start = start;
++			info->bdata_len = len;
++			info->have_bdata = 1;
+ 		}
+ 	}
+ 	info->total_blocks = next;
+--- a/net/httpd.c
++++ b/net/httpd.c
+@@ -837,6 +837,84 @@
+ }
+ 
+ /*
++ * Preserve bdata across partition layout changes that relocate it.
++ * Must run BEFORE rewriting 0:MIBIB so old_bdata and old MIBIB stay untouched
++ * on any read/verify failure, and only succeeds when old and new ranges are
++ * disjoint and new_bdata passes IEEE CRC32 + read-back verification.
++ */
++static int mibib_migrate_bdata(int nand_dev, uint32_t blk,
++			       const struct mibib_info *mi, ulong work_addr)
++{
++	uint32_t old_off = 0, old_size = 0;
++	uint32_t new_off, new_size;
++	uint32_t old_crc = 0, new_crc = 0;
++	ulong old_buf = work_addr;
++	ulong new_buf = work_addr + BDATA_DATA_SIZE;
++	ulong ver_buf = work_addr + 2 * BDATA_DATA_SIZE;
++	size_t rwsize;
++
++	if (getpart_offset_size(BDATA_NAME, &old_off, &old_size) != 0)
++		return 0;
++
++	if (!mi->have_bdata) {
++		printf("\n* New table drops %s partition: refusing *\n", BDATA_NAME);
++		return -1;
++	}
++
++	new_off = mi->bdata_start * blk;
++	new_size = mi->bdata_len * blk;
++
++	if (old_off == new_off)
++		return 0;
++
++	if (old_size < BDATA_DATA_SIZE || new_size < BDATA_DATA_SIZE) {
++		printf("\n* %s partition too small for migration (old=0x%x, new=0x%x) *\n",
++		       BDATA_NAME, old_size, new_size);
++		return -1;
++	}
++
++	if (old_off + old_size < old_off || new_off + new_size < new_off ||
++	    !(old_off + old_size <= new_off || new_off + new_size <= old_off)) {
++		printf("\n* Old and new %s overlap (0x%x+0x%x vs 0x%x+0x%x): refusing *\n",
++		       BDATA_NAME, old_off, old_size, new_off, new_size);
++		return -1;
++	}
++
++	rwsize = BDATA_DATA_SIZE;
++	if (nand_read_skip_bad(&nand_info[nand_dev], old_off, &rwsize, NULL,
++			       old_size, (u_char *)old_buf) == 0 &&
++	    rwsize == BDATA_DATA_SIZE &&
++	    bdata_check_crc32((const u8 *)old_buf, &old_crc, NULL) == 0) {
++		printf("\n* Migrating %s: 0x%x -> 0x%x (crc32=0x%08x) *\n",
++		       BDATA_NAME, old_off, new_off, old_crc);
++		if (bdata_nand_write_verify(nand_dev, new_off, new_size,
++					    old_buf, BDATA_DATA_SIZE,
++					    ver_buf) != 0) {
++			printf("\n* %s migration failed; MIBIB untouched *\n",
++			       BDATA_NAME);
++			return -1;
++		}
++		printf("\n* %s migrated and verified at 0x%x *\n",
++		       BDATA_NAME, new_off);
++		return 0;
++	}
++
++	rwsize = BDATA_DATA_SIZE;
++	if (nand_read_skip_bad(&nand_info[nand_dev], new_off, &rwsize, NULL,
++			       new_size, (u_char *)new_buf) == 0 &&
++	    rwsize == BDATA_DATA_SIZE &&
++	    bdata_check_crc32((const u8 *)new_buf, &new_crc, NULL) == 0) {
++		printf("\n* Warning: old %s invalid, valid %s already at 0x%x (crc32=0x%08x); continuing *\n",
++		       BDATA_NAME, BDATA_NAME, new_off, new_crc);
++		return 0;
++	}
++
++	printf("\n* Refusing MIBIB update: no valid %s at old (0x%x) or new (0x%x) *\n",
++	       BDATA_NAME, old_off, new_off);
++	return -1;
++}
++
++/*
+  * Redundant MIBIB update for NAND.
+  *
+  * SBL scans NAND blocks for valid MIBIB copies (magics + CRC32) and uses the
+@@ -888,6 +966,9 @@
+ 			return -1;
+ 		}
+ 
++	if (mibib_migrate_bdata(nand_dev, blk, mi, verify) != 0)
++		return -1;
++
+ 	/* Write the newest copy first. */
+ 	for (i = 0; i < 2; i++) {
+ 		int c = (mi->age[1] > mi->age[0]) ? 1 - i : i;

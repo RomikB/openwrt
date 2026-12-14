@@ -1,0 +1,152 @@
+--- a/arch/arm/dts/ipq5332-xiaomi-be306.dts
++++ b/arch/arm/dts/ipq5332-xiaomi-be306.dts
+@@ -32,6 +32,7 @@
+ 		power_led = "/tlmm-gpio/led_gpio/led_red";
+ 		blink_led = "/tlmm-gpio/led_gpio/led_blue";
+ 		system_led = "/tlmm-gpio/led_gpio/led_orange";
++		reset_key = "/tlmm-gpio/key_gpio/reset";
+ 	};
+ 
+ 	serial@78AF000 {
+@@ -198,12 +199,16 @@
+ 			port@0 {
+-				phy_address = <0xff>;
+-				phy_type = <UNUSED_PHY_TYPE>;
++				phy_address = <12>;
++				phy_type = <QCA8081_PHY_TYPE>;
++				uniphy_id = <0>;
++				uniphy_mode = <PORT_WRAPPER_SGMII_PLUS>;
+ 				forced-speed = <2500>;
+ 				forced-duplex = <1>;
+ 			};
+ 			port@1 {
+ 				phy_address = <0xff>;
+ 				phy_type = <UNUSED_PHY_TYPE>;
++				uniphy_id = <1>;
++				uniphy_mode = <PORT_WRAPPER_SGMII_PLUS>;
+ 				forced-speed = <2500>;
+ 				forced-duplex = <1>;
+ 			};
+--- a/board/qca/arm/ipq5332/ipq5332.c
++++ b/board/qca/arm/ipq5332/ipq5332.c
+@@ -1363,6 +1363,100 @@
+ 	bring_phy_out_of_reset();
+ }
+ 
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++#include <dt-bindings/qcom/eth-ipq5332.h>
++
++extern int ipq_mdio_read(int mii_id, int regnum, ushort *data);
++extern int ipq_mdio_write(int mii_id, int regnum, u16 value);
++extern void ipq_set_mdio_mode(const int mode, const int bus);
++
++#define YT9215S_PHY_ADDR	0x1D
++
++/* Motorcomm YT9215S SMI protocol:
++ * Write: Reg 0 (addr high, low), Reg 2 (data high, low)
++ * Read:  Reg 1 (addr high, low), Reg 3 (data high, low)
++ */
++void yt9215s_reg_write(uint32_t reg, uint32_t val)
++{
++	ipq_mdio_write(YT9215S_PHY_ADDR, 0, (reg >> 16) & 0xFFFF);
++	ipq_mdio_write(YT9215S_PHY_ADDR, 0, reg & 0xFFFF);
++	ipq_mdio_write(YT9215S_PHY_ADDR, 2, (val >> 16) & 0xFFFF);
++	ipq_mdio_write(YT9215S_PHY_ADDR, 2, val & 0xFFFF);
++}
++
++uint32_t yt9215s_reg_read(uint32_t reg)
++{
++	ushort hi = 0, lo = 0;
++	ipq_mdio_write(YT9215S_PHY_ADDR, 1, (reg >> 16) & 0xFFFF);
++	ipq_mdio_write(YT9215S_PHY_ADDR, 1, reg & 0xFFFF);
++	ipq_mdio_read(YT9215S_PHY_ADDR, 3, &hi);
++	ipq_mdio_read(YT9215S_PHY_ADDR, 3, &lo);
++	return ((uint32_t)hi << 16) | lo;
++}
++
++void board_yt9215s_init(void)
++{
++	uint32_t chip_id;
++	int i;
++
++	chip_id = yt9215s_reg_read(0x00080008);
++	printf("YT9215S switch chip ID: 0x%08x\n", chip_id);
++
++	/* 1. Enable SerDes block on Port 8 (CPU Uplink) */
++	yt9215s_reg_write(0x00080028, 0x00000001);
++	/* 2. Disconnect XMII/RGMII mux on Port 8 (select SerDes) */
++	yt9215s_reg_write(0x00080394, 0x00000000);
++	/* 3. Configure Port 8 SerDes: 2500Base-X, 2500M, Full Duplex, Pause, Force Link */
++	yt9215s_reg_write(0x0008008c, 0x0000027a);
++	/* 4. Enable Port 8 MAC TX/RX at 2500M Full Duplex */
++	yt9215s_reg_write(0x00080120, 0x000001fc);
++
++	/* Enable MAC TX/RX and internal PHY speed auto-sync on copper ports 0-4 */
++	for (i = 0; i <= 4; i++)
++		yt9215s_reg_write(0x00080100 + (i * 4), 0x00000278);
++
++	printf("YT9215S switch init done (transparent bridge to CPU)\n");
++}
++
++void board_detect_2p5g_phy(void)
++{
++	ushort phy_id = 0;
++	int node, retry;
++	uint32_t phy_addr = 0xff;
++	uint32_t phy_type = UNUSED_PHY_TYPE;
++
++	/* Wait for 2.5G PHY MDIO readiness after GPIO reset release */
++	for (retry = 0; retry < 5; retry++) {
++		/* Probe MDIO 12 for QCA8081 (RD15 Rev A) */
++		if (ipq_mdio_read(12, 0x02, &phy_id) >= 0 && phy_id == 0x004d) {
++			printf("Detected 2.5G PHY: QCA8081 at MDIO 12\n");
++			phy_addr = 12;
++			phy_type = QCA8081_PHY_TYPE;
++			break;
++		}
++		/* Probe MDIO 7 for Motorcomm YT8821 (RD15 Rev B) */
++		if (ipq_mdio_read(7, 0x02, &phy_id) >= 0 && phy_id == 0x4f51) {
++			printf("Detected 2.5G PHY: Motorcomm YT8821 at MDIO 7\n");
++			phy_addr = 7;
++			phy_type = YT8821_PHY_TYPE;
++			break;
++		}
++		mdelay(50);
++	}
++
++	if (phy_type == UNUSED_PHY_TYPE)
++		printf("No 2.5G PHY detected (RD16 or unpopulated)\n");
++
++	node = fdt_path_offset(gd->fdt_blob, "/ess-switch/port_phyinfo/port@0");
++	if (node >= 0) {
++		fdt_setprop_u32((void *)gd->fdt_blob, node, "phy_address", phy_addr);
++		fdt_setprop_u32((void *)gd->fdt_blob, node, "phy_type", phy_type);
++	} else {
++		printf("Warning: port@0 node not found in FDT\n");
++	}
++}
++#endif
++
+ int board_eth_init(bd_t *bis)
+ {
+ 	int ret = 0;
+@@ -1372,10 +1466,19 @@
+ 	set_mdelay_clearbits_le32(GCC_UNIPHY1_BCR, 0x1, 10);
+ 
+ 	ipq5332_eth_initialize();
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++	mdelay(100);
++	board_detect_2p5g_phy();
++#endif
+ 
+ 	ret = ipq5332_edma_init(NULL);
+ 	if (ret != 0)
+ 		printf("%s: ipq5332_edma_init failed : %d\n", __func__, ret);
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++	mdelay(60);
++	ipq_set_mdio_mode(0, 0);
++	board_yt9215s_init();
++#endif
+ 	board_update_caldata();
+ 	return ret;
+ }

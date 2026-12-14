@@ -1,0 +1,35 @@
+--- a/include/configs/ipq5332.h
++++ b/include/configs/ipq5332.h
+@@ -222,7 +222,7 @@
+ #define CONFIG_SYS_MEMTEST_END			CONFIG_SYS_MEMTEST_START + 0x100
+ 
+ #define CONFIG_BOOTCOMMAND			"bootipq"
+-#define CONFIG_BOOTARGS				"console=ttyMSM0,115200n8"
++#define CONFIG_BOOTARGS				"console=ttyMSM0,115200n8 earlycon keep_bootcon"
+ #define QCA_ROOT_FS_PART_NAME			"rootfs"
+ 
+ #define CONFIG_BOOTDELAY			5
+@@ -243,8 +243,12 @@
+ #define CONFIG_NET_RETRY_COUNT		5
+ #define CONFIG_SYS_RX_ETH_BUFFER	128
+ #define CONFIG_TFTP_BLOCKSIZE		1280
++#ifndef CONFIG_CMD_PING
+ #define CONFIG_CMD_PING
++#endif
++#ifndef CONFIG_CMD_DHCP
+ #define CONFIG_CMD_DHCP
++#endif
+ #define CONFIG_MII
+ #define CONFIG_IPADDR          192.168.1.1
+ #define CONFIG_NETMASK         255.255.255.0
+@@ -512,6 +516,10 @@
+ #ifdef CONFIG_IPQ5332_XIAOMI_BE306
+ #define CONFIG_NAME_MAX_ENTRIES	10
+ #define CONFIG_NAME_MAX_LEN	64
++#define CONFIG_EXTRA_ENV_SETTINGS \
++	"reset_key=43\0" \
++	"ethprime=eth0\0" \
++	"bootcmd=bootipq\0"
+ #else
+ #define CONFIG_NAME_MAX_ENTRIES	6
+ #define CONFIG_NAME_MAX_LEN	32

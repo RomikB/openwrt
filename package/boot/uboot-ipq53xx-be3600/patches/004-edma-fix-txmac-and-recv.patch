@@ -1,0 +1,136 @@
+--- a/drivers/net/ipq5332/ipq5332_edma.c
++++ b/drivers/net/ipq5332/ipq5332_edma.c
+@@ -32,6 +32,9 @@
+ #include "ipq5332_edma.h"
+ #include "ipq_phy.h"
+ #include "ipq_qca8084.h"
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++#include "ipq5332_ppe.h"
++#endif
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ #ifdef DEBUG
+@@ -370,7 +373,7 @@
+ 						rxdesc_ring->id), cons_idx);
+ 	}
+ 
+-	return 0;
++	return cleaned_count;
+ }
+ 
+ /*
+@@ -384,10 +387,11 @@
+ 	struct ipq5332_edma_rxfill_ring *rxfill_ring;
+ 	uint32_t misc_intr_status, reg_data;
+ 	int i;
++	int count = 0;
+ 
+ 	for (i = 0; i < ehw->rxdesc_rings; i++) {
+ 		rxdesc_ring = &ehw->rxdesc_ring[i];
+-		ipq5332_edma_clean_rx(c_info, rxdesc_ring);
++		count += ipq5332_edma_clean_rx(c_info, rxdesc_ring);
+ 	}
+ 
+ 	for (i = 0; i < ehw->txcmpl_rings; i++) {
+@@ -443,7 +447,7 @@
+ 					IPQ5332_EDMA_MASK_INT_DISABLE);
+ 	}
+ 
+-	return 0;
++	return count;
+ }
+ 
+ /*
+@@ -583,6 +587,7 @@
+ 	volatile u32 reg_data;
+ 	u32 rxdesc_intr_status = 0;
+ 	u32 txcmpl_intr_status = 0, rxfill_intr_status = 0;
++	int ret = 0;
+ 	int i;
+ 
+ 	/*
+@@ -653,14 +658,14 @@
+ 						rxdesc_ring->id),
+ 						IPQ5332_EDMA_MASK_INT_DISABLE);
+ 		}
+-		ipq5332_edma_rx_complete(c_info);
++		ret = ipq5332_edma_rx_complete(c_info);
+ 	}
+ 
+ #ifdef CONFIG_RTL8372N_SWITCH
+ 	ipq_rtl8372n_link_poll();
+ #endif
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ /*
+@@ -968,7 +973,7 @@
+ 	for (i =  0; i < IPQ5332_PHY_MAX; i++) {
+ 		if (current_active_port != -1 && i != current_active_port) {
+ 			ipq5332_gmac_port_disable(i);
+-			ppe_port_bridge_txmac_set(i + 1, 1);
++			ppe_port_bridge_txmac_set(i, 1);
+ 			old_speed[i] = FAL_SPEED_BUTT;
+ 			/*
+ 			 * Old speed has been set as FAL_SPEED_BUTT here so that
+@@ -988,6 +993,37 @@
+ 		ipq_set_mdio_mode(mdio_info[i]->mode, mdio_info[i]->bus_no);
+ 
+ 		phy_info = port_info[i]->phy_info;
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++		if (phy_info->phy_type == UNUSED_PHY_TYPE && i == 1) {
++			int xmac_en = readl(IPQ5332_PPE_BASE_ADDR +
++					    PPE_SWITCH_NSS_SWITCH_XGMAC0 +
++					    NSS_SWITCH_XGMAC_MAC_TX_CONFIGURATION) & TE;
++			int wait_ms;
++
++			linkup++;
++			curr_speed[1] = FAL_SPEED_2500;
++			duplex = FAL_FULL_DUPLEX;
++
++			if (old_speed[1] != FAL_SPEED_2500 || !xmac_en) {
++				int clk_2500[4] = {0x301, 0, 0x401, 0};
++
++				ppe_port_bridge_txmac_set(1, 1);
++				ipq5332_port_mac_clock_reset(1);
++				ipq5332_xgmac_sgmiiplus_speed_set(1, 0x4, 0);
++				ipq5332_speed_clock_set(1, clk_2500);
++
++				for (wait_ms = 0; wait_ms < 200; wait_ms += 10) {
++					if (phy_status_get_from_ppe(1) == 0)
++						break;
++					mdelay(10);
++				}
++
++				old_speed[1] = FAL_SPEED_2500;
++			}
++			ppe_port_bridge_txmac_set(1, 0);
++			continue;
++		}
++#endif
+ 		if (phy_info->phy_type == UNUSED_PHY_TYPE)
+ 			continue;
+ #ifdef CONFIG_QCA8084_SWT_MODE
+@@ -1070,7 +1106,10 @@
+ 
+ 		if (status == 0) {
+ 			linkup++;
+-			if (old_speed[i] == curr_speed[i]) {
++			if (old_speed[i] == curr_speed[i] &&
++			    (readl(IPQ5332_PPE_BASE_ADDR + PPE_SWITCH_NSS_SWITCH_XGMAC0 +
++				   (i * NSS_SWITCH_XGMAC_MAC_TX_CONFIGURATION)) & TE)) {
++				ppe_port_bridge_txmac_set(i, 0);
+ 				print_eth_info(priv->mac_unit, i,
+ 						lstatus[status],
+ 						curr_speed[i],
+@@ -1226,7 +1265,7 @@
+ #endif
+ 			(phy_info->phy_type == QCA8033_PHY_TYPE) ||
+ 			(phy_info->phy_type == QCA8084_PHY_TYPE)) {
+-			ppe_port_bridge_txmac_set(i, 1);
++			ppe_port_bridge_txmac_set(i, 0);
+ 			ppe_uniphy_mode_set(port_info[i]->uniphy_id,
+ 						sgmii_mode);
+ 			ppe_port_mux_mac_type_set(i + 1, sgmii_mode);

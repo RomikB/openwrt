@@ -1,0 +1,168 @@
+--- a/failsafe/failsafe_httpd.c
++++ b/failsafe/failsafe_httpd.c
+@@ -244,7 +244,8 @@
+ 					strstr(start, "img_emmc") ? IMG_FLASH_EMMC :
+ 					strstr(start, "img_nor") ? IMG_FLASH_NOR : 0;
+ 			}
+-			webfailsafe_backup_avail_enabled = strstr(start, "flash_backup") ? 1 : 0;
++			/* Ignore flash_backup on BE3600 to protect single-slot / asymmetric layouts */
++			webfailsafe_backup_avail_enabled = 0;
+ 			if (strstr(start, "auto_reboot")) {
+ 				char *ar_key = strstr(start, "auto_reboot");
+ 				char *ar_body = strstr(ar_key, "\r\n\r\n");
+@@ -1744,6 +1745,7 @@
+ 
+ static int httpd_progress_start_done = 0;
+ static int eth_init_attempted = 0;
++static ulong arp_periodic_timer = 0;
+ static ulong periodic_timer = 0;
+ 
+ static void abort_port_pcb(struct tcp_pcb **list) {
+@@ -1773,6 +1775,7 @@
+ 	netif_remove(&failsafe_netif);
+ 	httpd_progress_start_done = 0;
+ 	eth_init_attempted = 0;
++	arp_periodic_timer = 0;
+ 	periodic_timer = 0;
+ }
+ 
+@@ -1861,8 +1864,9 @@
+ 		}
+ 	}
+ #if defined(CONFIG_IPQ5332) || defined(CONFIG_IPQ9574)
+-	else if (link_changed > 0) {
++	else if (link_changed > 0 || get_timer(arp_periodic_timer) >= 2000) {
++		arp_periodic_timer = get_timer(0);
+ 		ppe_arp_kickstart();
+ 	}
+ #endif
+ 
+@@ -1874,11 +1878,10 @@
+ 	if (backup.chunked && backup.chunk_busy && backup.total_remaining > 0)
+ 		backup_chunk_next();
+ 
+-	if (eth_rx() > 0) {
++	eth_rx();
+ #ifdef CONFIG_DHCPD
+-		dhcpd_poll_server();
++	dhcpd_poll_server();
+ #endif
+-	}
+ 
+ 	sys_check_timeouts();
+ 
+--- a/net/httpd.c
++++ b/net/httpd.c
+@@ -302,8 +302,18 @@
+ 				print_upgrade_warning("FIRMWARE");
+ 				if (webfailsafe_backup_avail_enabled)
+ 					sprintf(buf, "flash %s 0x%lx $filesize && flash %s 0x%lx $filesize && flash %s 0x%lx $filesize && flash %s 0x%lx $filesize", ROOTFS_NAME0, UPLOAD_ADDR, ROOTFS_NAME1, UPLOAD_ADDR, ROOTFS_NAME2, UPLOAD_ADDR, ROOTFS_NAME_1, UPLOAD_ADDR);
+-				else
+-					sprintf(buf, "flash %s 0x%lx $filesize && flash %s 0x%lx $filesize && flash %s 0x%lx $filesize", ROOTFS_NAME0, UPLOAD_ADDR, ROOTFS_NAME1, UPLOAD_ADDR, ROOTFS_NAME2, UPLOAD_ADDR);
++				else {
++					char *dual = getenv("flag_dual_rootfs");
++					char *part = ROOTFS_NAME0;
++					if (dual && strcmp(dual, "0") != 0) {
++						char *flag = getenv("flag_boot_rootfs");
++						uint32_t off = 0, sz = 0;
++						if ((!flag || strcmp(flag, "0") != 0) &&
++						    getpart_offset_size(ROOTFS_NAME_1, &off, &sz) == 0)
++							part = ROOTFS_NAME_1;
++					}
++					sprintf(buf, "flash %s 0x%lx $filesize", part, UPLOAD_ADDR);
++				}
+ 			} else if (fw_type == FW_TYPE_FIT) {
+ 				print_upgrade_warning("FIRMWARE");
+ 				sprintf(buf, "sf probe; imgaddr=0x%lx && source $imgaddr:script", UPLOAD_ADDR);
+@@ -422,10 +432,7 @@
+ 		case SMEM_BOOT_QSPI_NAND_FLASH:
+ 		case SMEM_BOOT_NORPLUSEMMC:
+ 		case SMEM_BOOT_NORPLUSNAND:
+-			if (webfailsafe_backup_avail_enabled)
+-				sprintf(buf, "flash %s 0x%lx $filesize && flash %s 0x%lx $filesize", UBOOT_NAME, UPLOAD_ADDR, UBOOT_NAME_1, UPLOAD_ADDR);
+-			else
+-				sprintf(buf, "flash %s 0x%lx $filesize", UBOOT_NAME, UPLOAD_ADDR);
++			sprintf(buf, "flash %s 0x%lx $filesize", UBOOT_NAME, UPLOAD_ADDR);
+ 			break;
+ 		default:
+ 			printf("\n* Unsupported flash type for U-Boot *\n");
+
+--- a/lib/ipq_api.c
++++ b/lib/ipq_api.c
+@@ -734,6 +734,67 @@
+ 	return (val & BMSR_LSTATUS) ? 1 : 0;
+ }
+ 
++#if defined(CONFIG_IPQ5332_XIAOMI_BE306)
++extern uint32_t yt9215s_reg_read(uint32_t reg);
++
++int eth_check_link_change(void) {
++	ulong now = get_timer(0);
++	const char *devname;
++	uint32_t link_mask = 0;
++	uint32_t newly_up;
++	int p;
++
++	if ((now - link_last_check) < LINK_CHECK_INTERVAL)
++		return 0;
++	link_last_check = now;
++
++	devname = miiphy_get_current_dev();
++	if (!devname)
++		devname = "mdio@90000";
++
++	/* Bits 0..4: YT9215S internal copper ports 0..4 */
++	for (p = 0; p <= 4; p++) {
++		if (yt9215s_reg_read(0x00080200 + 4 * p) & (1 << 9))
++			link_mask |= (1 << p);
++	}
++
++	/* Bit 5: External 2.5G PHY (QCA8081 @ 12 or YT8821 @ 7) */
++	if (read_phy_link(devname, 12) || read_phy_link(devname, 7))
++		link_mask |= (1 << 5);
++
++	if (!link_first_check) {
++		link_first_check = 1;
++		link_port_prev = (int)link_mask;
++		if (link_mask != 0) {
++			if (link_mask & (1 << 5))
++				eth_init();
++			return 1;
++		}
++		return 0;
++	}
++
++	if ((uint32_t)link_port_prev == link_mask)
++		return 0;
++
++	newly_up = link_mask & ~(uint32_t)link_port_prev;
++	link_port_prev = (int)link_mask;
++
++	if (!newly_up)
++		return 0;
++
++	/* If 2.5G PHY newly came up, re-run eth_init to configure XGMAC1 speed */
++	if (newly_up & (1 << 5)) {
++		eth_init();
++		return 1;
++	}
++
++	/* If any copper port on switch came up, ensure eth is active */
++	if (!eth_is_active(eth_get_dev()))
++		eth_init();
++
++	return 1;
++}
++#else
+ int eth_check_link_change(void) {
+ 	ulong now = get_timer(0);
+ 	const char *devname;
+@@ -806,4 +867,5 @@
+ 
+ 	eth_init();
+ 	return 1;
+-}
+\ No newline at end of file
++}
++#endif
+\ No newline at end of file

@@ -1,0 +1,431 @@
+diff --git a/include/mibib_check.h b/include/mibib_check.h
+new file mode 100644
+index 0000000..d98e1fa
+--- /dev/null
++++ b/include/mibib_check.h
+@@ -0,0 +1,32 @@
++/*
++ * Validation of IPQ NAND 0:MIBIB images (two redundant copies, 4 pages each).
++ */
++#ifndef _MIBIB_CHECK_H_
++#define _MIBIB_CHECK_H_
++
++#define MIBIB_PAGE_SIZE		2048
++#define MIBIB_MAX_PARTS		32
++#define MIBIB_NAME_LEN		16
++
++struct mibib_info {
++	u32 age[2];		/* header age of copy 0 / copy 1 */
++	u32 nparts;
++	u32 mibib_start;	/* 0:MIBIB start, in erase blocks */
++	u32 mibib_len;		/* 0:MIBIB length, in erase blocks */
++	u32 total_blocks;	/* sum of all partition lengths */
++	int bad_copy;		/* copy that failed validation, or -1 */
++};
++
++/* MSB-first CRC32 (poly 0x04c11db7, init 0, no final xor) used by SBL. */
++u32 mibib_crc32(const u8 *buf, u32 len);
++
++/*
++ * Check the same conditions SBL checks (magics, versions, CRC of each copy)
++ * plus layout sanity. Returns 0 on success, -1 on error with *err set.
++ * max_blocks == 0 disables the "fits into flash" check.
++ */
++int mibib_validate_image(const u8 *img, unsigned long size, u32 blk_size,
++			 u32 max_blocks, struct mibib_info *info,
++			 const char **err);
++
++#endif
+diff --git a/lib/Makefile b/lib/Makefile
+index 0c1d388..d071e46 100644
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -98,5 +98,6 @@ endif
+ 
+ # HTTPD
+ obj-$(CONFIG_LWIP_HTTPD) += ipq_api.o
++obj-$(CONFIG_LWIP_HTTPD) += mibib_check.o
+ obj-$(CONFIG_LWIP_HTTPD) += sysupgrade_parser.o
+ subdir-ccflags-$(CONFIG_CC_OPTIMIZE_LIBS_FOR_SPEED) += -O2
+\ No newline at end of file
+diff --git a/lib/mibib_check.c b/lib/mibib_check.c
+new file mode 100644
+index 0000000..76a1d9e
+--- /dev/null
++++ b/lib/mibib_check.c
+@@ -0,0 +1,185 @@
++/*
++ * Validation of IPQ NAND 0:MIBIB images.
++ *
++ * Mirrors what the SBL1 MIBIB loader requires of every copy (see
++ * docs/custom_uboot_replacement_and_recovery.md): page 0 MBN header, page 1 system table,
++ * page 2 user table and page 3 CRC footer.
++ */
++
++#include <common.h>
++#include <mibib_check.h>
++
++#define MBN_MAGIC1	0xFE569FAC
++#define MBN_MAGIC2	0xCD7F127A
++#define SYS_MAGIC1	0x55EE73AA
++#define SYS_MAGIC2	0xE35EBDDB
++#define USR_MAGIC1	0xAA7D1B9A
++#define USR_MAGIC2	0x1F7D48BC
++#define CRC_MAGIC1	0x9D41BEA1
++#define CRC_MAGIC2	0xF1DED2EA
++
++#define TABLE_VERSION	4
++#define FOOTER_VERSION	1
++
++#define ENTRY_SIZE	28
++#define ENTRIES_OFF	16
++
++static u32 rd32le(const u8 *p)
++{
++	return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)p[3] << 24);
++}
++
++u32 mibib_crc32(const u8 *buf, u32 len)
++{
++	u32 crc = 0;
++	u32 i, j;
++
++	/* Bitwise form: no 1 KiB lookup table needed in the bootloader. */
++	for (i = 0; i < len; i++) {
++		crc ^= (u32)buf[i] << 24;
++		for (j = 0; j < 8; j++)
++			crc = (crc & 0x80000000) ? (crc << 1) ^ 0x04C11DB7 : (crc << 1);
++	}
++	return crc;
++}
++
++static int check_copy(const u8 *c, u32 *age, u32 *nparts, const char **err)
++{
++	const u8 *p0 = c;
++	const u8 *p1 = c + MIBIB_PAGE_SIZE;
++	const u8 *p2 = c + 2 * MIBIB_PAGE_SIZE;
++	const u8 *p3 = c + 3 * MIBIB_PAGE_SIZE;
++
++	if (rd32le(p0) != MBN_MAGIC1 || rd32le(p0 + 4) != MBN_MAGIC2 ||
++	    rd32le(p0 + 8) != TABLE_VERSION) {
++		*err = "bad MBN header (magic/version)";
++		return -1;
++	}
++	if (rd32le(p1) != SYS_MAGIC1 || rd32le(p1 + 4) != SYS_MAGIC2 ||
++	    rd32le(p1 + 8) != TABLE_VERSION) {
++		*err = "bad system table (magic/version)";
++		return -1;
++	}
++	if (rd32le(p2) != USR_MAGIC1 || rd32le(p2 + 4) != USR_MAGIC2 ||
++	    rd32le(p2 + 8) != TABLE_VERSION) {
++		*err = "bad user table (magic/version)";
++		return -1;
++	}
++	if (rd32le(p3) != CRC_MAGIC1 || rd32le(p3 + 4) != CRC_MAGIC2 ||
++	    rd32le(p3 + 8) != FOOTER_VERSION) {
++		*err = "bad CRC footer (magic/version)";
++		return -1;
++	}
++	if (rd32le(p3 + 12) != mibib_crc32(c, 3 * MIBIB_PAGE_SIZE)) {
++		*err = "CRC32 mismatch";
++		return -1;
++	}
++
++	*age = rd32le(p0 + 12);
++	if (*age == 0xFFFFFFFFU) {
++		*err = "invalid age (0xffffffff)";
++		return -1;
++	}
++	*nparts = rd32le(p1 + 12);
++	if (*nparts == 0 || *nparts > MIBIB_MAX_PARTS ||
++	    rd32le(p2 + 12) != *nparts) {
++		*err = "bad partition count";
++		return -1;
++	}
++	return 0;
++}
++
++int mibib_validate_image(const u8 *img, unsigned long size, u32 blk_size,
++			 u32 max_blocks, struct mibib_info *info,
++			 const char **err)
++{
++	const u8 *tbl;
++	u32 nparts[2], next = 0, i, j;
++	int have_sbl1 = 0, have_mibib = 0;
++
++	info->bad_copy = -1;
++
++	if (blk_size < 4 * MIBIB_PAGE_SIZE || (blk_size % MIBIB_PAGE_SIZE)) {
++		*err = "unsupported erase block size";
++		return -1;
++	}
++	if (size < 2 * (unsigned long)blk_size) {
++		*err = "image smaller than two MIBIB copies";
++		return -1;
++	}
++
++	for (i = 0; i < 2; i++)
++		if (check_copy(img + i * blk_size, &info->age[i], &nparts[i], err)) {
++			info->bad_copy = i;
++			return -1;
++		}
++
++	/* SBL picks the newest copy; equal ages make the choice ambiguous. */
++	if (info->age[0] == info->age[1]) {
++		*err = "both copies have the same age";
++		return -1;
++	}
++	if (nparts[0] != nparts[1] ||
++	    memcmp(img + MIBIB_PAGE_SIZE, img + blk_size + MIBIB_PAGE_SIZE,
++		   2 * MIBIB_PAGE_SIZE)) {
++		*err = "partition tables of the two copies differ";
++		return -1;
++	}
++
++	info->nparts = nparts[0];
++	tbl = img + MIBIB_PAGE_SIZE + ENTRIES_OFF;
++	info->mibib_start = info->mibib_len = 0;
++
++	for (i = 0; i < info->nparts; i++) {
++		const u8 *e = tbl + i * ENTRY_SIZE;
++		u32 start = rd32le(e + 16), len = rd32le(e + 20);
++
++		/* name must be NUL-terminated and printable */
++		for (j = 0; j < MIBIB_NAME_LEN && e[j]; j++)
++			if (e[j] < 0x20 || e[j] > 0x7e) {
++				*err = "non-printable partition name";
++				return -1;
++			}
++		if (j == 0 || j == MIBIB_NAME_LEN) {
++			*err = "empty or unterminated partition name";
++			return -1;
++		}
++		if (len == 0 || start != next || next + len < next) {
++			*err = "partitions are not contiguous";
++			return -1;
++		}
++		next += len;
++
++		if (!strcmp((const char *)e, "0:SBL1")) {
++			if (start != 0) {
++				*err = "0:SBL1 must start at block 0";
++				return -1;
++			}
++			have_sbl1 = 1;
++		} else if (!strcmp((const char *)e, "0:MIBIB")) {
++			info->mibib_start = start;
++			info->mibib_len = len;
++			have_mibib = 1;
++		}
++	}
++	info->total_blocks = next;
++
++	if (!have_sbl1 || !have_mibib) {
++		*err = "0:SBL1 or 0:MIBIB entry missing";
++		return -1;
++	}
++	if (info->mibib_len < 2) {
++		*err = "0:MIBIB smaller than two blocks";
++		return -1;
++	}
++	/* SBL scans NAND blocks 0..63 for MIBIB, so it must live there. */
++	if (info->mibib_start + 2 > 64) {
++		*err = "0:MIBIB outside of the SBL scan window (blocks 0-63)";
++		return -1;
++	}
++	if (max_blocks && info->total_blocks > max_blocks) {
++		*err = "partitions exceed flash size";
++		return -1;
++	}
++	return 0;
++}
+diff --git a/net/httpd.c b/net/httpd.c
+index c2df22e..df1bb3a 100644
+--- a/net/httpd.c
++++ b/net/httpd.c
+@@ -16,6 +16,7 @@
+ #include <nand.h>
+ #endif
+ #include <ipq_api.h>
++#include <mibib_check.h>
+ #include <sysupgrade_parser.h>
+ #include <asm/arch-qca-common/smem.h>
+ #ifdef CONFIG_SPI_FLASH
+@@ -615,22 +616,177 @@ static int do_mibib_reload_partition(uint32_t flash_type) {
+ 	if (!page_size)
+ 		return -1;
+ 
++	/* mibib_reload reads fileaddr, while httpd receives into UPLOAD_ADDR. */
++	setenv_hex("fileaddr", UPLOAD_ADDR);
+ 	sprintf(buf, "mibib_reload 0x%x 0x%x 0x%x 0x%x",
+ 		!is_nand, page_size, sfi->flash_block_size, sfi->flash_density);
+ 	return execute_command(buf) ? -1 : 0;
+ }
+ #endif
+ 
++#ifdef CONFIG_CMD_NAND
++#ifdef CONFIG_IPQ40XX
++#define MIBIB_NAND_DEV()	is_spi_nand_available()
++#else
++#define MIBIB_NAND_DEV()	CONFIG_NAND_FLASH_INFO_IDX
++#endif
++
++/*
++ * Erase, write and read back one erase block of the MIBIB partition.
++ * Only this block is touched, so the other copy stays valid for SBL.
++ */
++static int mibib_nand_write_block(int nand_dev, uint32_t off, uint32_t blk,
++				  ulong src, ulong verify)
++{
++	char buf[192];
++
++	snprintf(buf, sizeof(buf),
++		 "nand device %d && nand erase 0x%x 0x%x && nand write 0x%lx 0x%x 0x%x",
++		 nand_dev, off, blk, src, off, blk);
++	if (execute_command(buf) != 0)
++		return -1;
++
++	snprintf(buf, sizeof(buf), "nand read 0x%lx 0x%x 0x%x", verify, off, blk);
++	if (execute_command(buf) != 0)
++		return -1;
++
++	if (memcmp((void *)src, (void *)verify, blk) != 0) {
++		printf("\n* MIBIB block at 0x%x: read-back mismatch *\n", off);
++		return -1;
++	}
++	return 0;
++}
++
++/*
++ * Redundant MIBIB update for NAND.
++ *
++ * SBL scans NAND blocks for valid MIBIB copies (magics + CRC32) and uses the
++ * one with the highest age. We therefore never erase both copies at once:
++ * copy 1 (newer age) is rewritten first, copy 0 second. At every moment
++ * at least one complete copy is present, so a power loss cannot brick the
++ * board. The rest of the partition is erased last to drop stale copies.
++ */
++static int do_mibib_nand_upgrade(const ulong size, const struct mibib_info *mi,
++				 uint32_t flash_type)
++{
++	qca_smem_flash_info_t *sfi = &qca_smem_flash_info;
++	int nand_dev = MIBIB_NAND_DEV();
++	uint32_t blk = sfi->flash_block_size ? sfi->flash_block_size : nand_info[nand_dev].erasesize;
++	uint32_t off = 0, part_size = 0;
++	ulong verify = (UPLOAD_ADDR + size + 0xFFF) & ~0xFFFUL;
++	char buf[192];
++	int i;
++
++	if (nand_dev < 0 || nand_info[nand_dev].writesize != MIBIB_PAGE_SIZE) {
++		printf("\n* Unsupported NAND page size for MIBIB *\n");
++		return -1;
++	}
++
++	if (getpart_offset_size(MIBIB_NAME, &off, &part_size) != 0) {
++		/* Empty flash: take the layout from the uploaded image. */
++#ifdef CONFIG_IPQ_MIBIB_RELOAD
++		if (do_mibib_reload_partition(flash_type) != 0 ||
++		    getpart_offset_size(MIBIB_NAME, &off, &part_size) != 0)
++#endif
++		{
++			printf("\n* Cannot locate %s *\n", MIBIB_NAME);
++			return -1;
++		}
++	}
++
++	if (off != mi->mibib_start * blk || part_size != mi->mibib_len * blk) {
++		printf("\n* New table moves %s (flash 0x%x+0x%x, image 0x%x+0x%x): refusing *\n",
++		       MIBIB_NAME, off, part_size,
++		       mi->mibib_start * blk, mi->mibib_len * blk);
++		return -1;
++	}
++
++	/* Refuse before touching anything if one of the copies cannot be stored. */
++	for (i = 0; i < 2; i++)
++		if (nand_block_isbad(&nand_info[nand_dev], off + i * blk)) {
++			printf("\n* Bad block in %s at 0x%x: refusing *\n",
++			       MIBIB_NAME, off + i * blk);
++			return -1;
++		}
++
++	/* Write the newest copy first. */
++	for (i = 0; i < 2; i++) {
++		int c = (mi->age[1] > mi->age[0]) ? 1 - i : i;
++
++		if (mibib_nand_write_block(nand_dev, off + c * blk, blk,
++					   UPLOAD_ADDR + c * blk, verify) != 0) {
++			printf("\n* MIBIB copy %d failed; the other copy is %s *\n", c,
++			       i ? "the NEW one only" : "still the OLD one");
++			return -1;
++		}
++	}
++
++	if (part_size > 2 * blk) {
++		snprintf(buf, sizeof(buf), "nand device %d && nand erase 0x%x 0x%x",
++			 nand_dev, off + 2 * blk, part_size - 2 * blk);
++		if (execute_command(buf) != 0)
++			printf("\n* Warning: cannot erase unused MIBIB blocks *\n");
++	}
++
++#ifdef CONFIG_IPQ_MIBIB_RELOAD
++	/* Make later flash commands in this session use the new layout. */
++	if (do_mibib_reload_partition(flash_type) != 0)
++		printf("\n* Warning: table reload failed, REBOOT before flashing anything else *\n");
++#else
++	printf("\n* REBOOT before flashing anything else (new partition layout) *\n");
++#endif
++	return 0;
++}
++#endif /* CONFIG_CMD_NAND */
++
+ static int do_mibib_upgrade(const ulong size) {
+ 	char buf[576];
+ 	uint32_t flash_type;
++	struct mibib_info mi = {0};
++	const char *err = NULL;
++	qca_smem_flash_info_t *sfi = &qca_smem_flash_info;
++	uint32_t blk_size = sfi->flash_block_size;
++	uint32_t max_blocks = 0;
++
+ 	if (get_current_flash_type(&flash_type) != 0)
+ 		return -1;
++
++#ifdef CONFIG_CMD_NAND
++	if (flash_type == SMEM_BOOT_NAND_FLASH || flash_type == SMEM_BOOT_QSPI_NAND_FLASH) {
++		int nand_dev = MIBIB_NAND_DEV();
++		if (nand_dev >= 0 && nand_info[nand_dev].erasesize) {
++			if (!blk_size)
++				blk_size = nand_info[nand_dev].erasesize;
++			max_blocks = (uint32_t)(nand_info[nand_dev].size / blk_size);
++		}
++	} else
++#endif
++	if (blk_size && sfi->flash_density) {
++		max_blocks = sfi->flash_density / blk_size;
++	}
++
+ 	if (check_fw_type((void *)UPLOAD_ADDR) != FW_TYPE_MIBIB) {
+ 		printf("\n* Uploaded file is not MIBIB type. Actual type is %s *\n", fw_type_to_string(check_fw_type((void *)UPLOAD_ADDR)));
+ 		return -1;
+ 	}
++
++	/* Never write a table SBL would reject: it would not boot. */
++	if (mibib_validate_image((void *)UPLOAD_ADDR, size, blk_size,
++				 max_blocks, &mi, &err) != 0) {
++		printf("\n* MIBIB image rejected%s%s: %s (blocks=%u, max=%u) *\n",
++		       mi.bad_copy >= 0 ? ", copy " : "",
++		       mi.bad_copy == 0 ? "0" : mi.bad_copy == 1 ? "1" : "", err,
++		       mi.total_blocks, max_blocks);
++		return -1;
++	}
++
+ 	print_upgrade_warning("MIBIB");
++
++#ifdef CONFIG_CMD_NAND
++	if (flash_type == SMEM_BOOT_NAND_FLASH || flash_type == SMEM_BOOT_QSPI_NAND_FLASH)
++		return do_mibib_nand_upgrade(size, &mi, flash_type);
++#endif
++
+ 	switch (flash_type) {
+ 		case SMEM_BOOT_NAND_FLASH:
+ 		case SMEM_BOOT_SPI_FLASH:

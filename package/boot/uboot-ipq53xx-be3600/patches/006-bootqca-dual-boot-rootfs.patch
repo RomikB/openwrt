@@ -1,0 +1,79 @@
+--- a/board/qca/arm/common/board_init.c
++++ b/board/qca/arm/common/board_init.c
+@@ -391,10 +391,26 @@
+ 
+ 	qca_smem_flash_info_t *smem = &qca_smem_flash_info;
+ 
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++	char *rootfs_name = "rootfs";
++	char *dual = getenv("flag_dual_rootfs");
++	if (dual && strcmp(dual, "0") != 0) {
++		char *flag = getenv("flag_boot_rootfs");
++		if ((!flag || strcmp(flag, "0") != 0) &&
++		    smem_getpart("rootfs_1", &start, &size) == 0)
++			rootfs_name = "rootfs_1";
++	}
++
++	struct { char *name; qca_part_entry_t *part; } entries[] = {
++		{ "0:HLOS", &smem->hlos },
++		{ rootfs_name, &smem->rootfs },
++	};
++#else
+ 	struct { char *name; qca_part_entry_t *part; } entries[] = {
+ 		{ "0:HLOS", &smem->hlos },
+ 		{ "rootfs", &smem->rootfs },
+ 	};
++#endif
+ 
+ 	for (i = 0; i < ARRAY_SIZE(entries); i++) {
+ 		ret = smem_getpart(entries[i].name, &start, &size);
+--- a/board/qca/arm/common/cmd_bootqca.c
++++ b/board/qca/arm/common/cmd_bootqca.c
+@@ -233,9 +233,47 @@
+ 		}
+ 	} else if (((sfi->flash_type == SMEM_BOOT_NAND_FLASH) ||
+ 			(sfi->flash_type == SMEM_BOOT_QSPI_NAND_FLASH))) {
++#ifdef CONFIG_IPQ5332_XIAOMI_BE306
++		char *dual = getenv("flag_dual_rootfs");
++		char *part_name = "rootfs";
++		uint32_t start_blk = 0, size_blk = 0;
++		char *cur_fsbootargs;
++		char *cur_bootargs;
++		int env_dirty = 0;
++
++		if (dual && strcmp(dual, "0") != 0) {
++			char *flag = getenv("flag_boot_rootfs");
++			if ((!flag || strcmp(flag, "0") != 0) &&
++			    smem_getpart("rootfs_1", &start_blk, &size_blk) == 0)
++				part_name = "rootfs_1";
++		}
++
++		if (smem_getpart(part_name, &start_blk, &size_blk) == 0) {
++			qca_set_part_entry(part_name, sfi, &sfi->rootfs, start_blk, size_blk);
++		}
++
++		snprintf(boot_args, sizeof(boot_args),
++			 "ubi.mtd=%s root=mtd:ubi_rootfs rootfstype=squashfs", part_name);
++		bootargs = boot_args;
++		/* Sync fsbootargs/bootargs to the active slot and persist once if changed */
++		cur_fsbootargs = getenv("fsbootargs");
++		if (!cur_fsbootargs || strcmp(cur_fsbootargs, bootargs) != 0) {
++			setenv("fsbootargs", bootargs);
++			env_dirty = 1;
++		}
++		cur_bootargs = getenv("bootargs");
++		if (!cur_bootargs || !*cur_bootargs ||
++		    strstr(cur_bootargs, "ubi.mtd=") || strstr(cur_bootargs, "root=mtd:")) {
++			setenv("bootargs", CONFIG_BOOTARGS);
++			env_dirty = 1;
++		}
++		if (env_dirty && saveenv)
++			saveenv();
++#else
+ 		bootargs = nand_rootfs;
+ 		if (getenv("fsbootargs") == NULL)
+ 			setenv("fsbootargs", bootargs);
++#endif
+ 		*fs_on_nand = 1;
+ 
+ 		snprintf(mtdids, sizeof(mtdids), "nand0=nand0");

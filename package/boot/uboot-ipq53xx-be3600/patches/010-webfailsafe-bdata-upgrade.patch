@@ -1,0 +1,299 @@
+--- a/include/ipq_api.h
++++ b/include/ipq_api.h
+@@ -56,6 +56,7 @@
+ #define WEBFAILSAFE_UPGRADE_TYPE_MIBIB			5
+ #define WEBFAILSAFE_UPGRADE_TYPE_PTABLE			6
+ #define WEBFAILSAFE_UPGRADE_TYPE_INITRAMFS		7
++#define WEBFAILSAFE_UPGRADE_TYPE_BDATA			8
+ 
+ #define IMG_FLASH_NOR		1
+ #define IMG_FLASH_NAND		2
+@@ -109,6 +110,7 @@
+ #define UBOOT_NAME									"0:APPSBL"
+ #define UBOOT_NAME_1								"0:APPSBL_1"
+ #define ART_NAME									"0:ART"
++#define BDATA_NAME									"bdata"
+ #define ROOTFS_NAME0								"rootfs"
+ #define ROOTFS_NAME1								"rootfs1"
+ #define ROOTFS_NAME2								"rootfs2"
+@@ -117,6 +119,7 @@
+ /* dynamic upgrade file size limit */
+ #define WEBFAILSAFE_UPLOAD_UBOOT_SIZE_IN_BYTES		get_uboot_size()
+ #define WEBFAILSAFE_UPLOAD_ART_SIZE_IN_BYTES		get_art_size()
++#define WEBFAILSAFE_UPLOAD_BDATA_SIZE_IN_BYTES		get_bdata_size()
+ #define WEBFAILSAFE_UPLOAD_CDT_SIZE_IN_BYTES		get_cdt_size()
+ #define WEBFAILSAFE_UPLOAD_MIBIB_SIZE_IN_BYTES		get_mibib_size()
+ #define WEBFAILSAFE_UPLOAD_FIRMWARE_SIZE_IN_BYTES	get_firmware_upgrade_max_size()
+@@ -161,6 +164,7 @@
+ /* api for webfailsafe upgrade size limit */
+ u64 get_uboot_size(void);
+ u64 get_art_size(void);
++u64 get_bdata_size(void);
+ u64 get_firmware_size(void);
+ u64 get_firmware_upgrade_max_size(void);
+ u64 get_cdt_size(void);
+--- a/lib/ipq_api.c
++++ b/lib/ipq_api.c
+@@ -569,6 +569,7 @@
+ /* api for webfailsafe upgrade size limit */
+ DEFINE_GET_SIZE_FUNC(get_uboot_size, "0:APPSBL")
+ DEFINE_GET_SIZE_FUNC(get_art_size, "0:ART")
++DEFINE_GET_SIZE_FUNC(get_bdata_size, "bdata")
+ DEFINE_GET_SIZE_FUNC(get_cdt_size, "0:CDT")
+ DEFINE_GET_SIZE_FUNC(get_mibib_size, "0:MIBIB")
+ DEFINE_GET_SIZE_FUNC(get_bootconfig_size, "0:BOOTCONFIG")
+--- a/failsafe/failsafe_httpd.c
++++ b/failsafe/failsafe_httpd.c
+@@ -221,6 +221,7 @@
+ 	{"name=\"mibib\"",		WEBFAILSAFE_UPGRADE_TYPE_MIBIB,		"MIBIB",	get_mibib_size},
+ 	{"name=\"ptable\"",		WEBFAILSAFE_UPGRADE_TYPE_PTABLE,	"PTABLE",	NULL},
+ 	{"name=\"initramfs\"",	WEBFAILSAFE_UPGRADE_TYPE_INITRAMFS,	"INITRAMFS",get_initramfs_max_size},
++	{"name=\"bdata\"",		WEBFAILSAFE_UPGRADE_TYPE_BDATA,		"BDATA",	get_bdata_size},
+ };
+ 
+ static int httpd_findandstore_firstchunk(struct failsafe_httpd_state *hs, char *data, int data_len) {
+@@ -1392,6 +1393,7 @@
+ 				{"/initramfs.html", "initramfs"},
+ 				{"/mibib.html", "ptable"},
+ 				{"/gpt.html", "ptable"},
++				{"/bdata.html", "bdata"},
+ 			};
+ 			static char redirect_buf[128];
+ 			int i;
+--- a/failsafe/html/pig/update.html
++++ b/failsafe/html/pig/update.html
+@@ -16,6 +16,7 @@
+ 			<div class="tab-item" data-tab="uboot">U-BOOT</div>
+ 			<div class="tab-item" data-tab="art">ART</div>
+ 			<div class="tab-item" data-tab="cdt">CDT</div>
++			<div class="tab-item" data-tab="bdata">BDATA</div>
+ 			<div class="tab-item" data-tab="ptable">Partition Table</div>
+ 			<div class="tab-item" data-tab="initramfs">RAM Boot</div>
+ 		</div>
+@@ -62,6 +63,17 @@
+ 				danger: true,
+ 				tips: ['Make sure the selected CDT file is correct for this device;', 'Updating CDT is <span style="color:red">VERY DANGEROUS</span> and may brick the device;', 'REBOOT_TIP']
+ 			},
++			bdata: {
++				name: 'BDATA', icon: 'icon-storage',
++				note: ' (Board factory data: MAC, SN, region)',
++				accept: '.bdata,.BDATA,bdata.*,BDATA.*',
++				danger: true,
++				tips: [
++					'Make sure the selected BDATA backup belongs to this device;',
++					'CRC32 of the first 64 KiB is strictly verified before flashing;',
++					'REBOOT_TIP'
++				]
++			},
+ 			ptable: {
+ 				name: 'GPT/MIBIB', icon: 'icon-storage',
+ 				desc: 'Update device <b>PARTITION TABLE</b> (GPT/MIBIB).<br>Choose <b>GPT</b> for eMMC or <b>MIBIB</b> for NOR/NAND, then click <b>Update</b> button.',
+--- a/net/httpd.c
++++ b/net/httpd.c
+@@ -18,6 +18,7 @@
+ #include <ipq_api.h>
+ #include <mibib_check.h>
+ #include <sysupgrade_parser.h>
++#include <u-boot/crc.h>
+ #include <asm/arch-qca-common/smem.h>
+ #ifdef CONFIG_SPI_FLASH
+ #include <spi.h>
+@@ -33,6 +34,7 @@
+ static int do_firmware_upgrade(const ulong size);
+ static int do_uboot_upgrade(const ulong size);
+ static int do_art_upgrade(const ulong size);
++static int do_bdata_upgrade(const ulong size);
+ static int do_gpt_upgrade(const ulong size);
+ static int do_img_upgrade(const ulong size);
+ static int do_cdt_upgrade(const ulong size);
+@@ -146,6 +148,7 @@
+ 		case WEBFAILSAFE_UPGRADE_TYPE_CDT: return do_cdt_upgrade(size);
+ 		case WEBFAILSAFE_UPGRADE_TYPE_MIBIB: return do_mibib_upgrade(size);
+ 		case WEBFAILSAFE_UPGRADE_TYPE_PTABLE: return do_ptable_upgrade(size);
++		case WEBFAILSAFE_UPGRADE_TYPE_BDATA: return do_bdata_upgrade(size);
+ 		case WEBFAILSAFE_UPGRADE_TYPE_INITRAMFS:
+ 			/* Copy initramfs data from upload address to ram boot address using memmove to handle potential overlaps */
+ 			memmove((void *)RAM_BOOT_ADDR, (void *)UPLOAD_ADDR, size);
+@@ -470,6 +473,182 @@
+ 	return execute_command(buf);
+ }
+ 
++#define BDATA_DATA_SIZE 0x10000
++
++/*
++ * Verify little-endian IEEE 802.3 CRC32 over bytes [4..65536) of a bdata image.
++ */
++static int bdata_check_crc32(const u8 *buf, uint32_t *stored_out,
++			     uint32_t *calc_out)
++{
++	uint32_t stored = buf[0] | (buf[1] << 8) | (buf[2] << 16) |
++			  ((uint32_t)buf[3] << 24);
++	uint32_t calc = crc32(0, buf + 4, BDATA_DATA_SIZE - 4);
++
++	if (stored_out)
++		*stored_out = stored;
++	if (calc_out)
++		*calc_out = calc;
++
++	return (stored == calc) ? 0 : -1;
++}
++
++#ifdef CONFIG_CMD_NAND
++#ifdef CONFIG_IPQ40XX
++#define BDATA_NAND_DEV()	is_spi_nand_available()
++#else
++#define BDATA_NAND_DEV()	CONFIG_NAND_FLASH_INFO_IDX
++#endif
++
++/*
++ * Erase, write, and read-back verify bdata in a NAND partition.
++ * Trims trailing all-0xFF padding beyond BDATA_DATA_SIZE so 64 KiB payload
++ * fits even if some erase blocks in the partition are marked bad.
++ */
++static int bdata_nand_write_verify(int nand_dev, uint32_t off, uint32_t part_size,
++				   ulong src, ulong len, ulong verify)
++{
++	nand_info_t *nand;
++	nand_erase_options_t opts;
++	uint32_t blk, page, write_len, good_bytes = 0, pos;
++	const u8 *src_buf = (const u8 *)src;
++	u8 *pad_buf = (u8 *)src;
++	size_t rwsize;
++	int all_ff = 1;
++	ulong i;
++
++	if (nand_dev < 0)
++		return -1;
++	nand = &nand_info[nand_dev];
++	blk = nand->erasesize;
++	page = nand->writesize;
++	if (!blk || !page || part_size < BDATA_DATA_SIZE ||
++	    len < BDATA_DATA_SIZE || len > part_size)
++		return -1;
++
++	write_len = (uint32_t)len;
++	if (len > BDATA_DATA_SIZE) {
++		for (i = BDATA_DATA_SIZE; i < len; i++) {
++			if (src_buf[i] != 0xff) {
++				all_ff = 0;
++				break;
++			}
++		}
++		if (all_ff)
++			write_len = BDATA_DATA_SIZE;
++	}
++
++	if (write_len % page) {
++		uint32_t aligned = ((write_len + page - 1) / page) * page;
++		if (aligned > part_size)
++			return -1;
++		for (i = write_len; i < aligned; i++)
++			pad_buf[i] = 0xff;
++		write_len = aligned;
++	}
++
++	for (pos = off; pos < off + part_size; pos += blk) {
++		if (!nand_block_isbad(nand, pos))
++			good_bytes += blk;
++	}
++	if (good_bytes < write_len) {
++		printf("\n* Not enough good blocks in %s (need 0x%x, avail 0x%x) *\n",
++		       BDATA_NAME, write_len, good_bytes);
++		return -1;
++	}
++
++	memset(&opts, 0, sizeof(opts));
++	opts.offset = off;
++	opts.length = part_size;
++	opts.lim = part_size;
++	if (nand_erase_opts(nand, &opts) != 0) {
++		printf("\n* Failed to erase %s at 0x%x *\n", BDATA_NAME, off);
++		return -1;
++	}
++
++	rwsize = write_len;
++	if (nand_write_skip_bad(nand, off, &rwsize, NULL, part_size,
++				(u_char *)src, WITH_WR_VERIFY) != 0 ||
++	    rwsize != write_len) {
++		printf("\n* Failed to write %s at 0x%x *\n", BDATA_NAME, off);
++		return -1;
++	}
++
++	rwsize = write_len;
++	if (nand_read_skip_bad(nand, off, &rwsize, NULL, part_size,
++			       (u_char *)verify) != 0 ||
++	    rwsize != write_len) {
++		printf("\n* Failed to read back %s at 0x%x *\n", BDATA_NAME, off);
++		return -1;
++	}
++
++	if (memcmp((void *)src, (void *)verify, write_len) != 0) {
++		printf("\n* %s read-back verification mismatch at 0x%x *\n",
++		       BDATA_NAME, off);
++		return -1;
++	}
++
++	return 0;
++}
++#endif /* CONFIG_CMD_NAND */
++
++static int do_bdata_upgrade(const ulong size)
++{
++	uint32_t flash_type;
++	uint32_t off = 0, part_size = 0;
++	uint32_t stored = 0, calc = 0;
++
++	if (get_current_flash_type(&flash_type) != 0)
++		return -1;
++
++	if (flash_type != SMEM_BOOT_NAND_FLASH &&
++	    flash_type != SMEM_BOOT_QSPI_NAND_FLASH) {
++		printf("\n* Unsupported flash type for BDATA *\n");
++		return -1;
++	}
++
++	if (size < BDATA_DATA_SIZE) {
++		printf("\n* BDATA image too small (need >= %u bytes, got %lu) *\n",
++		       BDATA_DATA_SIZE, size);
++		return -1;
++	}
++
++	if (bdata_check_crc32((const u8 *)UPLOAD_ADDR, &stored, &calc) != 0) {
++		printf("\n* BDATA CRC32 mismatch (stored=0x%08x, calc=0x%08x) *\n",
++		       stored, calc);
++		return -1;
++	}
++
++	if (getpart_offset_size(BDATA_NAME, &off, &part_size) != 0) {
++		printf("\n* Cannot locate %s partition *\n", BDATA_NAME);
++		return -1;
++	}
++
++	if (size > part_size) {
++		printf("\n* BDATA image exceeds partition size (%lu > %u) *\n",
++		       size, part_size);
++		return -1;
++	}
++
++	print_upgrade_warning("BDATA");
++
++#ifdef CONFIG_CMD_NAND
++	{
++		ulong verify = (UPLOAD_ADDR + part_size + 0xFFF) & ~0xFFFUL;
++
++		if (bdata_nand_write_verify(BDATA_NAND_DEV(), off, part_size,
++					    UPLOAD_ADDR, size, verify) != 0)
++			return -1;
++
++		printf("\n* BDATA written and verified (0x%lx bytes at 0x%x, crc32=0x%08x) *\n",
++		       size, off, stored);
++		return 0;
++	}
++#else
++	return -1;
++#endif
++}
++
+ static int do_gpt_upgrade(const ulong size) {
+ 	char buf[576];
+ 	uint32_t flash_type;

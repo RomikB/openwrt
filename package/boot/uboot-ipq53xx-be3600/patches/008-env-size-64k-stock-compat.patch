@@ -1,0 +1,11 @@
+--- a/include/configs/ipq5332.h
++++ b/include/configs/ipq5332.h
+@@ -51,7 +51,7 @@
+ 
+ #define CONFIG_SYS_BOOTM_LEN			0x4000000
+ 
+-#define CONFIG_ENV_SIZE_MAX			(256 << 10) /* 256 KB */
++#define CONFIG_ENV_SIZE_MAX			(64 << 10) /* 64 KB */
+ 
+ /*
+  * Enable XTRACT_N_FLASH

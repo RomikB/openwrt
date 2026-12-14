@@ -1,0 +1,1175 @@
+--- a/failsafe/html/pig/404.html
++++ b/failsafe/html/pig/404.html
+@@ -1,16 +1,16 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+-	<title>404 - 未找到页面</title>
++	<title>404 - Not Found</title>
+ 	<link rel="stylesheet" href="style.css?v=f">
+ </head>
+ <body class="iframe-content">
+ 	<div class="card">
+ 		<h2>404</h2>
+-		<p>出错了，访问的页面不存在。</p>
+-		<a href="index.html" target="_top">返回首页</a>
++		<p>Error: The requested page does not exist.</p>
++		<a href="index.html" target="_top">Return to Home</a>
+ 	</div>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+--- a/failsafe/html/pig/about.html
++++ b/failsafe/html/pig/about.html
+@@ -1,28 +1,28 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+-	<title>关于设置</title>
++	<title>Device Info & Settings</title>
+ 	<script src="common.js?v=f"></script>
+ 	<link rel="stylesheet" href="style.css?v=f">
+ </head>
+ <body class="iframe-content">
+ 	<script>if(window.self!==window.top)document.body.classList.add('in-frame')</script>
+ 	<div class="card about-card">
+-		<h2 class="has-tabs"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-router"/></svg><span id="about-title">关于设置</span><span class="tab-indicator" id="tab-indicator"></span></h2>
++		<h2 class="has-tabs"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-router"/></svg><span id="about-title">Device Info & Settings</span><span class="tab-indicator" id="tab-indicator"></span></h2>
+ 
+-		<!-- 标签页导航 -->
++		<!-- Tab Navigation -->
+ 		<div class="tab-nav">
+-			<div class="tab-item active" data-tab="info">设备信息</div>
+-			<div class="tab-item" data-tab="gpio">GPIO信息</div>
+-			<div class="tab-item" data-tab="smem">SMEM信息</div>
+-			<div class="tab-item" data-tab="mac">MAC管理</div>
+-			<div class="tab-item" data-tab="updset">更新设置</div>
++			<div class="tab-item active" data-tab="info">System Info</div>
++			<div class="tab-item" data-tab="gpio">GPIO Info</div>
++			<div class="tab-item" data-tab="smem">SMEM / Flash</div>
++			<div class="tab-item" data-tab="mac">MAC Settings</div>
++			<div class="tab-item" data-tab="updset">Update Settings</div>
+ 		</div>
+ 
+ 		<div class="tab-container">
+-			<!-- 第1页：设备信息 -->
++			<!-- Tab 1: System Info -->
+ 			<div class="tab-content active" id="tab-info">
+ 				<div class="about-section">
+ 					<table class="about-table" id="info-table">
+@@ -31,37 +31,37 @@
+ 				</div>
+ 			</div>
+ 
+-			<!-- 第2页：GPIO信息 -->
++			<!-- Tab 2: GPIO Info -->
+ 			<div class="tab-content" id="tab-gpio">
+ 				<div class="about-section">
+ 					<table class="about-table" id="gpio-table">
+-						<thead><tr><th>名称</th><th>映射</th><th>GPIO</th><th>方向</th><th>当前值</th><th>电平</th><th>父系</th><th>来源</th><th>覆盖</th><th><span class="about-gpio-ops">操作 <button class="about-sm-btn" id="gpio-detect-btn">探测按键</button></span></th></tr></thead>
++						<thead><tr><th>Name</th><th>Mapping</th><th>GPIO</th><th>Dir</th><th>Value</th><th>Level</th><th>Parent</th><th>Source</th><th>Override</th><th><span class="about-gpio-ops">Action <button class="about-sm-btn" id="gpio-detect-btn">Detect Key</button></span></th></tr></thead>
+ 						<tbody id="gpio-tbody"></tbody>
+ 					</table>
+ 				</div>
+ 			</div>
+ 
+-			<!-- 第3页：SMEM信息 -->
++			<!-- Tab 3: SMEM Info -->
+ 			<div class="tab-content" id="tab-smem">
+ 				<div class="about-section">
+ 					<table class="about-table" id="smem-table">
+-						<thead id="smem-thead"><tr><th rowspan="2">名称</th><th colspan="2">起始</th><th colspan="2">结束</th><th colspan="3">大小</th><th rowspan="2">指向</th></tr><tr><th>块</th><th>地址</th><th>块</th><th>地址</th><th>块数</th><th>Hex</th><th>容量</th></tr></thead>
++						<thead id="smem-thead"><tr><th rowspan="2">Name</th><th colspan="2">Start</th><th colspan="2">End</th><th colspan="3">Size</th><th rowspan="2">Target</th></tr><tr><th>Block</th><th>Address</th><th>Block</th><th>Address</th><th>Blocks</th><th>Hex</th><th>Capacity</th></tr></thead>
+ 						<tbody id="smem-tbody"></tbody>
+ 					</table>
+ 				</div>
+ 			</div>
+ 
+-			<!-- 第4页：MAC管理 -->
++			<!-- Tab 4: MAC Settings -->
+ 			<div class="tab-content" id="tab-mac">
+ 				<div class="about-section">
+ 					<table class="about-table" id="mac-table">
+-						<thead><tr><th>接口</th><th>MAC地址</th><th>ART偏移</th><th>校验偏移</th><th>XOR16值</th><th>校验状态</th><th>操作</th></tr></thead>
++						<thead><tr><th>Interface</th><th>MAC Address</th><th>ART Offset</th><th>Checksum Offset</th><th>XOR16 Value</th><th>Checksum Status</th><th>Action</th></tr></thead>
+ 						<tbody id="mac-tbody"></tbody>
+ 					</table>
+ 				</div>
+ 			</div>
+ 
+-			<!-- 第5页：更新设置 -->
++			<!-- Tab 5: Update Settings -->
+ 			<div class="tab-content" id="tab-updset">
+ 				<div class="about-section">
+ 					<table class="about-table" id="updset-table">
+@@ -149,16 +149,16 @@
+ 	}
+ 
+ 	var infoFields = [
+-		['机型', 'model'],
+-		['配置名称', 'config_name'],
+-		['机型ID', 'machid'],
+-		['内存大小', 'ram_size'],
+-		['闪存类型', 'flash_type'],
+-		['闪存信息', 'flash_chips'],
+-		['PHY/交换机', 'phy_switch_info'],
+-		['有线MAC', 'mac_addr'],
+-		['无线MAC', 'wifi_mac'],
+-		['U-Boot版本', 'version']
++		['Model', 'model'],
++		['Config Name', 'config_name'],
++		['Machine ID', 'machid'],
++		['RAM Size', 'ram_size'],
++		['Flash Type', 'flash_type'],
++		['Flash Chips', 'flash_chips'],
++		['PHY / Switch', 'phy_switch_info'],
++		['Ethernet MAC', 'mac_addr'],
++		['Wireless MAC', 'wifi_mac'],
++		['U-Boot Version', 'version']
+ 	];
+ 
+ 	function loadAbout() {
+@@ -192,10 +192,10 @@
+ 				if (key === 'config_name' && data.config_name_source) {
+ 					td.className = 'about-gpio-ops';
+ 					if (data.config_name_source === 'env') {
+-						addBtn(td, '恢复').onclick = function() { xhrPost('/env_set', 'config_name=', function() { loadAbout(); }); };
++						addBtn(td, 'Reset').onclick = function() { xhrPost('/env_set', 'config_name=', function() { loadAbout(); }); };
+ 					} else if (data.config_name_source === 'fdt') {
+-						addBtn(td, '修改').onclick = function() {
+-							var v = prompt('输入 config_name 值 (如 config@xxx):');
++						addBtn(td, 'Edit').onclick = function() {
++							var v = prompt('Enter config_name value (e.g. config@xxx):');
+ 							if (v !== null && v !== '')
+ 								xhrPost('/env_set', 'config_name=' + encodeURIComponent(v), function() { loadAbout(); });
+ 						};
+@@ -212,20 +212,20 @@
+ 				    opsTd = document.createElement('td');
+ 				opsTd.className = 'about-gpio-ops';
+ 				if (isLed) {
+-					addBtn(opsTd, '点亮', {'data-led':g.name, 'data-act':'on'});
+-					addBtn(opsTd, '熄灭', {'data-led':g.name, 'data-act':'off'});
+-					addBtn(opsTd, '闪烁', {'data-led':g.name, 'data-act':'blink'});
+-					addBtn(opsTd, '停止', {'data-led':g.name, 'data-act':'stop'}, {display:'none'}, 'about-blink-stop');
++					addBtn(opsTd, 'ON', {'data-led':g.name, 'data-act':'on'});
++					addBtn(opsTd, 'OFF', {'data-led':g.name, 'data-act':'off'});
++					addBtn(opsTd, 'Blink', {'data-led':g.name, 'data-act':'blink'});
++					addBtn(opsTd, 'Stop', {'data-led':g.name, 'data-act':'stop'}, {display:'none'}, 'about-blink-stop');
+ 				}
+ 				if (g.override) {
+-					addBtn(opsTd, '恢复', {'data-override': g.override});
++					addBtn(opsTd, 'Reset', {'data-override': g.override});
+ 				} else if (!isLed && g.parent === 'key_gpio') {
+-					addBtn(opsTd, '修改', {'data-modify': 'reset_key'});
++					addBtn(opsTd, 'Edit', {'data-modify': 'reset_key'});
+ 				}
+ 				if (!opsTd.hasChildNodes()) opsTd.textContent = '-';
+ 				tr.innerHTML = [g.name||'-', g.alias||'', g.gpio, g.dir||'-',
+-					g.value, g.value?'高':'低', g.parent||'-',
+-					g.source==='env'?'变量':'fdt', g.override||''
++					g.value, g.value?'HIGH':'LOW', g.parent||'-',
++					g.source==='env'?'ENV':'FDT', g.override||''
+ 				].map(function(v){return '<td>'+v+'</td>';}).join('');
+ 				tr.appendChild(opsTd);
+ 				if (opsTd.hasChildNodes() && opsTd.textContent !== '-') {
+@@ -245,7 +245,7 @@
+ 			gpioTbody.querySelectorAll('[data-modify]').forEach(function(btn) {
+ 				btn.onclick = function() {
+ 					var key = this.getAttribute('data-modify'),
+-					    val = prompt('输入 ' + key + ' 的 GPIO 编号:');
++					    val = prompt('Enter GPIO number for ' + key + ':');
+ 					if (val !== null && val !== '')
+ 						xhrPost('/env_set', encodeURIComponent(key) + '=' + encodeURIComponent(val), function() { loadAbout(); });
+ 				};
+@@ -257,7 +257,7 @@
+ 				} else {
+ 					pollDetect();
+ 					detectTimer = setInterval(pollDetect, 200);
+-					this.textContent = '停止探测';
++					this.textContent = 'Stop Detection';
+ 					this.classList.add('about-btn-pressed');
+ 				}
+ 			};
+@@ -310,14 +310,14 @@
+ 			});
+ 			var tdO = tr.insertCell();
+ 			tdO.className = 'about-gpio-ops';
+-			var btn = addBtn(tdO, '修改');
++			var btn = addBtn(tdO, 'Edit');
+ 			btn.setAttribute('data-iface', e.iface);
+ 			btn.onclick = function() {
+-				var v = prompt('输入 ' + e.iface + ' 的新MAC地址 (格式: XX:XX:XX:XX:XX:XX):');
++				var v = prompt('Enter new MAC address for ' + e.iface + ' (format: XX:XX:XX:XX:XX:XX):');
+ 				if (!v) return;
+-				if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(v)) return alert('MAC地址格式无效');
++				if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(v)) return alert('Invalid MAC address format');
+ 				xhrPost('/mac_set', 'iface=' + encodeURIComponent(e.iface) + '&mac=' + encodeURIComponent(v.toUpperCase()), function(r) {
+-					if (r !== 'ok') return alert('修改失败');
++					if (r !== 'ok') return alert('Update failed');
+ 					xhrGet('/mac_info', function(d) {
+ 						loadMacTable(d);
+ 						var macTd = document.querySelector('[data-key="mac_addr"]');
+@@ -351,7 +351,7 @@
+ 		});
+ 		var btn = document.getElementById('gpio-detect-btn');
+ 		if (btn) {
+-			btn.textContent = '探测按键';
++			btn.textContent = 'Detect Key';
+ 			btn.classList.remove('about-btn-pressed');
+ 		}
+ 	}
+@@ -369,7 +369,7 @@
+ 					var cells = rows[r].querySelectorAll('td');
+ 					if (cells.length > 1 && cells[2].textContent == b.gpio) {
+ 						cells[4].textContent = b.value;
+-						cells[5].textContent = b.value ? '高' : '低';
++						cells[5].textContent = b.value ? 'HIGH' : 'LOW';
+ 						cells[5].className = b.value ? '' : 'about-btn-pressed';
+ 						if (changed) {
+ 							rows[r].classList.add('about-row-changed');
+@@ -387,7 +387,7 @@
+ 						'<td>' + b.gpio + '</td>' +
+ 						'<td>in</td>' +
+ 						'<td>' + b.value + '</td>' +
+-						'<td' + (b.value ? '' : ' class="about-btn-pressed"') + '>' + (b.value ? '高' : '低') + '</td>' +
++						'<td' + (b.value ? '' : ' class="about-btn-pressed"') + '>' + (b.value ? 'HIGH' : 'LOW') + '</td>' +
+ 						'<td>-</td><td>-</td><td></td><td>-</td>';
+ 					gpioTbody.appendChild(tr);
+ 					detectExtraRows[b.gpio] = tr;
+@@ -395,7 +395,7 @@
+ 				if (!found && detectExtraRows[b.gpio]) {
+ 					var cells = detectExtraRows[b.gpio].querySelectorAll('td');
+ 					cells[4].textContent = b.value;
+-					cells[5].textContent = b.value ? '高' : '低';
++					cells[5].textContent = b.value ? 'HIGH' : 'LOW';
+ 					cells[5].className = b.value ? '' : 'about-btn-pressed';
+ 					if (changed) {
+ 						detectExtraRows[b.gpio].classList.add('about-row-changed');
+@@ -415,16 +415,16 @@
+ 		var tbody = document.getElementById('updset-tbody');
+ 		tbody.innerHTML = '';
+ 
+-		// 第一行：更新备分区
++		// Row 1: Flash Backup Partition
+ 		var chk = document.createElement('input');
+ 		chk.type = 'checkbox';
+ 		chk.id = 'flash-backup-chk';
+ 		var lbl = document.createElement('label');
+ 		lbl.htmlFor = 'flash-backup-chk';
+ 		lbl.style.marginLeft = '0.5rem';
+-		lbl.textContent = '检测中...';
++		lbl.textContent = 'Detecting...';
+ 		var tdName = document.createElement('td');
+-		tdName.textContent = '更新备分区';
++		tdName.textContent = 'Flash Backup Partition';
+ 		var tdVal = document.createElement('td');
+ 		tdVal.className = 'about-gpio-ops';
+ 		tdVal.appendChild(chk);
+@@ -435,7 +435,7 @@
+ 		tbody.appendChild(tr);
+ 		var applyState = function(en, tx) { chk.disabled = !en; lbl.textContent = tx; };
+ 		var setLs = function(v) { try { localStorage.setItem('flash_backup', v); } catch (e) {} };
+-		var stateText = function() { return chk.checked ? '已启用·主备同刷' : '已关闭·仅主分区'; };
++		var stateText = function() { return chk.checked ? 'Enabled (Active & Backup)' : 'Disabled (Active only)'; };
+ 		var storageOk = true;
+ 		try { chk.checked = localStorage.getItem('flash_backup') === '1'; }
+ 		catch (e) { storageOk = false; chk.checked = false; }
+@@ -443,7 +443,7 @@
+ 		var timer = setTimeout(function() {
+ 			if (done) return;
+ 			done = true;
+-			applyState(false, '检测失败');
++			applyState(false, 'Detection failed');
+ 			chk.checked = false;
+ 			setLs('0');
+ 		}, 10000);
+@@ -453,26 +453,26 @@
+ 			clearTimeout(timer);
+ 			var hasBackup = (data && data.parts || []).some(function(p) { return isBackupPartition(p.name); });
+ 			var enabled = storageOk && hasBackup;
+-			applyState(enabled, !storageOk ? '不可用' : !hasBackup ? '无备分区' : stateText());
++			applyState(enabled, !storageOk ? 'N/A' : !hasBackup ? 'No backup partition' : stateText());
+ 			if (!enabled) { chk.checked = false; if (storageOk && !hasBackup) setLs('0'); }
+ 		});
+ 		chk.onchange = function() {
+ 			try { localStorage.setItem('flash_backup', chk.checked ? '1' : '0'); applyState(true, stateText()); }
+-			catch (e) { chk.checked = false; applyState(false, '不可用'); }
++			catch (e) { chk.checked = false; applyState(false, 'N/A'); }
+ 		};
+ 
+-		// 第二行：更新完成后自动重启
++		// Row 2: Auto Reboot After Update
+ 		var chk2 = document.createElement('input');
+ 		chk2.type = 'checkbox';
+ 		chk2.id = 'auto-reboot-chk';
+ 		var lbl2 = document.createElement('label');
+ 		lbl2.htmlFor = 'auto-reboot-chk';
+ 		lbl2.style.marginLeft = '0.5rem';
+-		var getRebootStateText = function() { return chk2.checked ? '已启用·自动重启' : '已关闭·手动重启'; };
++		var getRebootStateText = function() { return chk2.checked ? 'Enabled (Auto reboot)' : 'Disabled (Manual reboot)'; };
+ 		try { chk2.checked = localStorage.getItem('auto_reboot') !== '0'; } catch (e) { chk2.checked = true; }
+ 		lbl2.textContent = getRebootStateText();
+ 		var tdName2 = document.createElement('td');
+-		tdName2.textContent = '更新完成后自动重启';
++		tdName2.textContent = 'Auto Reboot After Update';
+ 		var tdVal2 = document.createElement('td');
+ 		tdVal2.className = 'about-gpio-ops';
+ 		tdVal2.appendChild(chk2);
+@@ -487,10 +487,10 @@
+ 		};
+ 	}
+ 
+-	// ===== 标签页切换逻辑 =====
++	// ===== Tab Switch Logic =====
+ 	var indicator = document.getElementById('tab-indicator');
+ 	var titleEl = document.getElementById('about-title');
+-	var tabTitles = { info: '设备信息', gpio: 'GPIO信息', smem: 'SMEM信息', mac: 'MAC管理', updset: '更新设置' };
++	var tabTitles = { info: 'System Info', gpio: 'GPIO Info', smem: 'SMEM / Flash', mac: 'MAC Settings', updset: 'Update Settings' };
+ 
+ 	var macLoaded = false, smemLoaded = false, updsetLoaded = false;
+ 	function switchTab(tabName) {
+@@ -505,8 +505,8 @@
+ 			content.classList.toggle('active', content.id === 'tab-' + tabName);
+ 		});
+ 
+-		titleEl.textContent = tabTitles[tabName] || '关于设置';
+-		document.title = tabTitles[tabName] || '关于设置';
++		titleEl.textContent = tabTitles[tabName] || 'Device Info & Settings';
++		document.title = tabTitles[tabName] || 'Device Info & Settings';
+ 
+ 		if (tabName === 'mac' && !macLoaded) {
+ 			macLoaded = true;
+@@ -524,7 +524,7 @@
+ 		updateTabIndicator(indicator);
+ 	}
+ 
+-	// 绑定标签页点击事件
++	// Bind tab click events
+ 	document.querySelectorAll('.tab-item').forEach(function(tab) {
+ 		tab.addEventListener('click', function() {
+ 			var tabName = this.getAttribute('data-tab');
+--- a/failsafe/html/pig/backup.html
++++ b/failsafe/html/pig/backup.html
+@@ -1,32 +1,32 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+-	<title>备份分区</title>
++	<title>Backup Partitions</title>
+ 	<script src="common.js?v=f"></script>
+ 	<link rel="stylesheet" href="style.css?v=f">
+ </head>
+ <body class="iframe-content">
+ 	<div class="card">
+-		<h2><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-download"/></svg>备份分区</h2>
+-		<p>选择要备份的<b>分区名称</b>或<b>nor_full/nand_full</b>，<br>点击<b>确认</b>按钮保存到本地。</p>
++		<h2><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-download"/></svg>Backup Partitions</h2>
++		<p>Select <b>Partition Name</b> or <b>full flash dump</b>,<br>then click <b>Download</b> to save it locally.</p>
+ 		<div class="backup-row">
+ 			<div class="backup-col">
+-				<label for="part-select">分区名称</label>
++				<label for="part-select">Partition Name</label>
+ 				<select id="part-select" ></select>
+ 			</div>
+ 			<div class="backup-col">
+-				<span class="label">分区信息</span>
++				<span class="label">Partition Info</span>
+ 				<div id="size-display" class="size-display"></div>
+ 			</div>
+ 		</div>
+-		<div class="button-container"><button id="backup-btn" disabled>确认</button></div>
++		<div class="button-container"><button id="backup-btn" disabled>Download</button></div>
+ 		<div class="tips">
+ 			<ul>
+-				<li class="backup-tip">rootfs分区可能读取及下载时间较长；</li>
+-				<li class="backup-tip">因内存限制，部分分区可能无法完成；</li>
+-				<li class="backup-tip">备份过程中请勿操作其他功能、刷新页面或断开连接。</li>
++				<li class="backup-tip">Reading rootfs partition may take several minutes;</li>
++				<li class="backup-tip">Due to RAM constraints, some partitions may be chunked;</li>
++				<li class="backup-tip">Do not perform other operations, refresh, or disconnect during backup.</li>
+ 				<li id="backup-progress" style="display:none;list-style:none"></li>
+ 			</ul>
+ 		</div>
+@@ -95,7 +95,7 @@
+ 	if(idx<0||idx>=partsData.length)return;
+ 	var p=partsData[idx];
+ 	if(p.name==='nand_full'&&!p.raw){
+-		if(!confirm('不备份OOB可能破坏数据的完整性，建议使用nand_full_OOB模式。是否继续？')) return;
++		if(!confirm('Backing up NAND without OOB may break data integrity. We recommend nand_full_OOB mode. Continue?')) return;
+ 	}
+ 	var name=p.name;
+ 	var raw=!!p.raw;
+@@ -108,8 +108,8 @@
+ 	progEl.style.display='';
+ 	var spin='<svg class="icon icon-spin" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-refresh"/></svg>';
+ 	var startTime=Date.now(),readTime=0;
+-	var tickTimer=setInterval(function(){progEl.innerHTML='读取耗时：'+((Date.now()-startTime)/1000).toFixed(0)+'s';},1000);
+-	dlBtn.innerHTML='读取中'+spin;
++	var tickTimer=setInterval(function(){progEl.innerHTML='Reading: '+((Date.now()-startTime)/1000).toFixed(0)+'s';},1000);
++	dlBtn.innerHTML='Reading '+spin;
+ 	var restoreTips=function(){tips.forEach(function(t){t.style.display='';});progEl.style.display='none';};
+ 	var xhr=new XMLHttpRequest();
+ 	xhr.open('GET','/backup?part='+encodeURIComponent(name)+(raw?'&raw=1':'')+'&size='+totalSize,true);
+@@ -120,19 +120,19 @@
+ 		if(!readTime){
+ 			readTime=Date.now();
+ 			clearInterval(tickTimer);
+-			dlBtn.innerHTML='接收中'+spin;
++		dlBtn.innerHTML='Receiving '+spin;
+ 		}
+ 		var info=formatSize(e.loaded)+(e.total?' / '+formatSize(e.total)+' ('+Math.round(e.loaded/e.total*100)+'%)':'');
+-		progEl.innerHTML='读取耗时：'+((readTime-startTime)/1000).toFixed(1)+'s<br>接收信息：'+info+'，耗时 '+((Date.now()-readTime)/1000).toFixed(0)+'s';
++		progEl.innerHTML='Reading: '+((readTime-startTime)/1000).toFixed(1)+'s<br>Receiving: '+info+', elapsed '+((Date.now()-readTime)/1000).toFixed(0)+'s';
+ 	};
+-	var resetBtn=function(){dlBtn.textContent='确认';clearInterval(tickTimer);dlBtn.disabled=false;};
++	var resetBtn=function(){dlBtn.textContent='Download';clearInterval(tickTimer);dlBtn.disabled=false;};
+ 	var onFail=function(msg){resetBtn();progEl.innerHTML=msg;restoreTimer=setTimeout(restoreTips,60000);};
+ 	xhr.onload=function(){
+ 		resetBtn();
+ 		if(xhr.status===200){
+ 			var now=Date.now();
+ 			readTime=readTime||now;
+-			progEl.innerHTML='读取耗时：'+((readTime-startTime)/1000).toFixed(1)+'s<br>接收信息：'+formatSize(xhr.response.size||0)+'，耗时 '+((now-readTime)/1000).toFixed(1)+'s<br>接收完成，总耗时 '+((now-startTime)/1000).toFixed(1)+'s。';
++			progEl.innerHTML='Reading: '+((readTime-startTime)/1000).toFixed(1)+'s<br>Received: '+formatSize(xhr.response.size||0)+', in '+((now-readTime)/1000).toFixed(1)+'s<br>Download complete in '+((now-startTime)/1000).toFixed(1)+'s.';
+ 			var blob=new Blob([xhr.response]);
+ 			var url=URL.createObjectURL(blob);
+ 			var a=document.createElement('a');
+@@ -144,16 +144,16 @@
+ 			document.body.removeChild(a);
+ 			URL.revokeObjectURL(url);
+ 		} else {
+-			progEl.innerHTML='下载失败。';
++			progEl.innerHTML='Download failed.';
+ 		}
+ 		restoreTimer=setTimeout(restoreTips,60000);
+ 	};
+-	xhr.ontimeout=function(){onFail('下载超时。');};
+-	xhr.onerror=function(){onFail('下载出错。');};
++	xhr.ontimeout=function(){onFail('Download timed out.');};
++	xhr.onerror=function(){onFail('Download error.');};
+ 	xhr.send();
+ };
+ 
+ loadPartitions();
+ 	</script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+--- a/failsafe/html/pig/common.js
++++ b/failsafe/html/pig/common.js
+@@ -1,4 +1,4 @@
+-(function() {
++!(function() {
+ 	document.documentElement.classList.add('no-transition');
+ 	var t = localStorage.getItem('theme') || '';
+ 	if (t) document.documentElement.setAttribute('data-theme', t);
+@@ -65,11 +65,11 @@
+ 	indicatorEl.style.width = activeRect.width + 'px';
+ }
+ 
+-var ST = ['上传', '验证', '刷写', '重启', '访问'];
++var ST = ['Upload', 'Verify', 'Flash', 'Reboot', 'Done'];
+ function showStep(cur, desc, from) {
+ 	var h = '';
+ 	for (var i = from || 0; i < 5; i++)
+-		h += (i < cur ? ST[i] + 'ok ' : i === cur ? ST[i] + '<svg class="icon icon-spin" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-refresh"/></svg> ' : '- ' + ST[i] + ' ');
++		h += (i < cur ? ST[i] + ' ok ' : i === cur ? ST[i] + ' <svg class="icon icon-spin" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-refresh"/></svg> ' : '- ' + ST[i] + ' ');
+ 	var el = document.querySelector('.card');
+ 	if (!el) { el = document.createElement('div'); el.className = 'card'; (document.querySelector('main') || document.body).appendChild(el); }
+ 	el.innerHTML = '<h2>' + ST[cur] + '</h2><p>' + h + '</p><p>' + desc + '</p>';
+@@ -77,10 +77,10 @@
+ function pingDevice(from) {
+ 	var p = window.location.origin.match(/^(https?:\/\/)/)[1], q = p + '192.168.';
+ 	var ips = [window.location.origin, q+'1.1', q+'0.1', q+'10.1', q+'20.1', q+'30.1', q+'66.1', q+'68.1', q+'88.1', p+'6.6.6.6', p+'6.7.8.9'];
+-	var ph = [[20,20,'设备重启中...'], [40,100,'系统加载中...'], [20,10,'尝试连接中...']];
++	var ph = [[20,20,'Device rebooting...'], [40,100,'System loading...'], [20,10,'Connecting...']];
+ 	var pi = 0;
+ 	function run() {
+-		if (pi >= ph.length) return showStep(4, '请手动访问设备ip地址', from);
++		if (pi >= ph.length) return showStep(4, 'Please visit device IP address manually', from);
+ 		var c = ph[pi++];
+ 		showStep(3, c[2], from);
+ 		setTimeout(function() {
+@@ -100,4 +100,4 @@
+ 		}, c[0] * 1000);
+ 	}
+ 	run();
+-}
+\ No newline at end of file
++}
+--- a/failsafe/html/pig/img.html
++++ b/failsafe/html/pig/img.html
+@@ -1,39 +1,39 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+-	<title>编程模式</title>
++	<title>Flash Programmer Mode</title>
+ 	<script src="common.js?v=f"></script>
+ 	<link rel="stylesheet" href="style.css?v=f">
+ </head>
+ <body class="iframe-content">
+ 	<div class="card">
+-		<h2><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-cpu"/></svg>编程模式</h2>
+-		<p>将进入<b>编程模式</b>对闪存进行全量编程刷写。<br>请选择<b>目标闪存</b>和<b>IMG文件</b>，然后点击<b>确认</b>按钮。</p>
++		<h2><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-cpu"/></svg>Flash Programmer Mode</h2>
++		<p>Enter <b>Flash Programmer Mode</b> to perform full flash programming.<br>Select <b>Target Flash</b> and <b>Image File</b>, then click <b>Flash</b> button.</p>
+ 		<form enctype="multipart/form-data" name="img" id="img-form">
+ 			<div class="backup-row">
+ 				<div class="backup-col">
+-					<label for="flash-select">目标闪存</label>
++					<label for="flash-select">Target Flash</label>
+ 					<select id="flash-select" disabled></select>
+ 				</div>
+ 				<div class="backup-col">
+-					<span class="label">闪存容量</span>
++					<span class="label">Flash Capacity</span>
+ 					<div id="size-display" class="size-display"></div>
+ 				</div>
+ 			</div>
+ 			<div class="form-group">
+ 				<input type="hidden" name="img_flash" id="img-flash" value="img_nor">
+-			<label for="img-file">请选择<b>IMG文件</b></label>
++			<label for="img-file">Select <b>Image File</b></label>
+ 			<input type="file" name="img" id="img-file" accept=".img,.IMG,.bin,.BIN" required>
+ 		</div>
+-			<div class="button-container"><button type="submit" id="submit-btn" disabled>确认</button></div>
++			<div class="button-container"><button type="submit" id="submit-btn" disabled>Flash</button></div>
+ 		</form>
+ 		<div class="tips tips-danger">
+ 			<ul>
+-				<li class="file-tip">请确认所选的IMG文件是正确的；</li>
+-				<li class="file-tip">编程模式<span style="color:red">非常危险</span>，可能会损坏设备；</li>
+-				<li class="file-tip" id="img-reboot-tip">更新完成后将自动重启。</li>
++				<li class="file-tip">Make sure the selected image file is correct for this flash;</li>
++				<li class="file-tip">Programmer mode is <span style="color:red">VERY DANGEROUS</span> and may brick the device;</li>
++				<li class="file-tip" id="img-reboot-tip">Device will restart automatically after update.</li>
+ 				<li id="sha256-display" style="display:none;list-style:none"></li>
+ 			</ul>
+ 		</div>
+@@ -53,7 +53,7 @@
+ 			try { autoReboot = localStorage.getItem('auto_reboot') !== '0'; } catch (e) {}
+ 			var tipEl = document.getElementById('img-reboot-tip');
+ 			if (tipEl) {
+-				tipEl.innerHTML = autoReboot ? '更新完成后将自动重启。' : '按需自动或手动重启。';
++				tipEl.innerHTML = autoReboot ? 'Device will restart automatically after update.' : 'Reboot manually or automatically as configured.';
+ 			}
+ 		}
+ 
+@@ -90,7 +90,7 @@
+ 		submitBtn.addEventListener('click', function(e) {
+ 			var selVal = document.getElementById('img-flash').value;
+ 			if (selVal === 'img_nand') {
+-				if (!confirm('无OOB的数据编程可能导致ECC错误，建议选择NAND_OOB模式并选择带OOB数据的文件。是否继续？')) { e.preventDefault(); e.stopPropagation(); }
++				if (!confirm('Raw programming without OOB data may cause ECC errors. We recommend NAND_OOB mode with an OOB-enabled dump file. Continue?')) { e.preventDefault(); e.stopPropagation(); }
+ 			}
+ 		});
+ 
+@@ -98,4 +98,4 @@
+ 	})();
+ 	</script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+--- a/failsafe/html/pig/index.html
++++ b/failsafe/html/pig/index.html
+@@ -1,9 +1,9 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+-	<title>U-BOOT控制台</title>
++	<title>U-Boot Recovery Console</title>
+ 	<script src="common.js?v=f"></script>
+ 	<link rel="stylesheet" href="style.css?v=f">
+ </head>
+@@ -11,21 +11,21 @@
+ 	<div class="main-container">
+ 		<aside class="sidebar">
+ 			<ul class="sidebar-nav">
+-				<li class="sidebar-nav-item active"><a href="update.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-upload"/></svg>更新启动</a></li>
+-				<li class="sidebar-nav-item"><a href="backup.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-download"/></svg>备份分区</a></li>
+-				<li class="sidebar-nav-item"><a href="img.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-cpu"/></svg>编程模式</a></li>
+-				<li class="sidebar-nav-item"><a href="term.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-terminal"/></svg>终端变量</a></li>
+-				<li class="sidebar-nav-item"><a href="about.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-router"/></svg>关于设置</a></li>
+-				<li class="sidebar-nav-item"><a href="javascript:void(0)" id="rebootBtn"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-refresh"/></svg>重启设备</a></li>
++				<li class="sidebar-nav-item active"><a href="update.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-upload"/></svg>Firmware Update</a></li>
++				<li class="sidebar-nav-item"><a href="backup.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-download"/></svg>Backup Partitions</a></li>
++				<li class="sidebar-nav-item"><a href="img.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-cpu"/></svg>Flash Tool</a></li>
++				<li class="sidebar-nav-item"><a href="term.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-terminal"/></svg>Web Terminal</a></li>
++				<li class="sidebar-nav-item"><a href="about.html" target="content-frame"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-router"/></svg>Device Info</a></li>
++				<li class="sidebar-nav-item"><a href="javascript:void(0)" id="rebootBtn"><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-refresh"/></svg>Reboot Device</a></li>
+ 			</ul>
+-			<div class="theme-switch">主题 | <span id="themeSwitch">亮☀</span></div>
++			<div class="theme-switch">Theme | <span id="themeSwitch">Light ☀</span></div>
+ 		</aside>
+ 		<div class="content-frame-wrapper">
+-			<iframe name="content-frame" id="content-frame" src="update.html" title="内容区域" class="content-frame"></iframe>
++			<iframe name="content-frame" id="content-frame" src="update.html" title="Content Area" class="content-frame"></iframe>
+ 		</div>
+ 	</div>
+ 	<div class="additional-links">
+-		<p class="link-tip">获取更多信息:<a href="https://github.com/1980490718/u-boot-2016" target="_blank">GitHub</a> | <span id="uboot-version"></span></p>
++		<p class="link-tip">More information: <a href="https://github.com/1980490718/u-boot-2016" target="_blank">GitHub</a> | <span id="uboot-version"></span></p>
+ 	</div>
+ 	<script>
+ 		(function () {
+@@ -35,7 +35,7 @@
+ 			links.forEach(function (a) {
+ 				a.addEventListener('click', function () {
+ 					items.forEach(function (li) { li.classList.remove('active'); });
+-				a.parentElement.classList.add('active');
++					a.parentElement.classList.add('active');
+ 				});
+ 			});
+ 			frame.addEventListener('load', function () {
+@@ -71,7 +71,7 @@
+ 				try { frame.contentDocument.documentElement.classList.add('no-transition'); } catch (e) {}
+ 				apply(document.documentElement, theme);
+ 				localStorage.setItem('theme', theme);
+-				themeSw.textContent = theme === 'light' ? '暗☾' : '亮☀';
++				themeSw.textContent = theme === 'light' ? 'Dark ☾' : 'Light ☀';
+ 				syncTheme();
+ 				requestAnimationFrame(function () {
+ 					requestAnimationFrame(function () {
+@@ -85,12 +85,12 @@
+ 			syncTheme();
+ 
+ 			if (document.documentElement.getAttribute('data-theme') === 'light')
+-				themeSw.textContent = '暗☾';
++				themeSw.textContent = 'Dark ☾';
+ 
+ 			document.getElementById('rebootBtn').addEventListener('click', function () {
+-				if (confirm('确认重启？')) {
++				if (confirm('Confirm reboot device?')) {
+ 					fetch('/webterm/cmd', {method:'POST',headers:{'Content-Type':'text/plain'},body:'reset'});
+-					try{frame.contentWindow.showStep(3,'设备重启中...',3);frame.contentWindow.pingDevice(3)}catch(e){frame.src='update.html#reboot'}
++					try{frame.contentWindow.showStep(3,'Device rebooting...',3);frame.contentWindow.pingDevice(3)}catch(e){frame.src='update.html#reboot'}
+ 				}
+ 			});
+ 
+@@ -102,4 +102,4 @@
+ 		})();
+ 	</script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+--- a/failsafe/html/pig/style.css
++++ b/failsafe/html/pig/style.css
+@@ -1,5 +1,5 @@
+ /* ============================================================
+-   模块1：基础重置与变量
++   Module 1: Base Reset & Variables
+    ============================================================ */
+ * {
+ 	margin: 0;
+@@ -47,7 +47,7 @@
+ }
+ 
+ /* ============================================================
+-   模块2：全局布局与通用容器
++   Module 2: Layout & Containers
+    ============================================================ */
+ body.iframe-content,
+ .content-frame {
+@@ -161,14 +161,14 @@
+ 	text-decoration: underline
+ }
+ 
+-/* 通用 transition */
++/* Global transition */
+ .sidebar-nav-item a,
+ .tab-item {
+ 	transition: color .6s ease, background-color .6s ease
+ }
+ 
+ /* ============================================================
+-   模块3：侧边栏
++   Module 3: Sidebar
+    ============================================================ */
+ .sidebar {
+ 	display: flex;
+@@ -206,7 +206,7 @@
+ }
+ 
+ /* ============================================================
+-   模块4：卡片与通用内容区
++   Module 4: Card & Content
+    ============================================================ */
+ .card {
+ 	background: var(--c-card-bg);
+@@ -241,7 +241,7 @@
+ }
+ 
+ /* ============================================================
+-   模块5：终端
++   Module 5: Terminal
+    ============================================================ */
+ .terminal-container,
+ .terminal-output,
+@@ -315,7 +315,7 @@
+ }
+ 
+ /* ============================================================
+-   模块6：备份与表单
++   Module 6: Backup & Form
+    ============================================================ */
+ .backup-row {
+ 	display: flex;
+@@ -350,7 +350,7 @@
+ }
+ 
+ /* ============================================================
+-   模块7：关于页面
++   Module 7: About Page
+    ============================================================ */
+ .about-card {
+ 	min-height: calc(100vh - 2.5rem)
+@@ -467,7 +467,7 @@
+ }
+ 
+ /* ============================================================
+-   模块8：标签页组件
++   Module 8: Tabs
+    ============================================================ */
+ .tab-nav {
+ 	display: flex;
+@@ -515,7 +515,7 @@
+ }
+ 
+ /* ============================================================
+-   模块9：主题切换
++   Module 9: Theme Switch
+    ============================================================ */
+ .theme-switch {
+ 	margin-top: auto;
+@@ -567,7 +567,7 @@
+ }
+ 
+ /* ============================================================
+-   模块10：提示框与工具类
++   Module 10: Tips & Utilities
+    ============================================================ */
+ .tips {
+ 	display: flex;
+@@ -600,7 +600,7 @@
+ }
+ 
+ /* ============================================================
+-   模块11：图标与动画
++   Module 11: Icons & Animations
+    ============================================================ */
+ .icon {
+ 	width: 1em;
+@@ -629,7 +629,7 @@
+ }
+ 
+ /* ============================================================
+-   模块12：按钮组（合并所有按钮相关样式）
++   Module 12: Buttons
+    ============================================================ */
+ button,
+ .about-sm-btn {
+@@ -697,7 +697,7 @@
+ }
+ 
+ /* ============================================================
+-   模块13：全局文本与链接
++   Module 13: Typography & Links
+    ============================================================ */
+ a {
+ 	color: var(--c-link);
+@@ -734,7 +734,7 @@
+ }
+ 
+ /* ============================================================
+-   模块14：终端组件（合并终端文字、字体、背景等共享样式）
++   Module 14: Terminal Styles
+    ============================================================ */
+ .terminal-output,
+ .terminal-prompt,
+@@ -770,7 +770,7 @@
+ }
+ 
+ /* ============================================================
+-   模块15：表单控件（合并select和size-display的共享样式）
++   Module 15: Form Controls
+    ============================================================ */
+ .backup-col select,
+ .size-display {
+@@ -786,7 +786,7 @@
+ }
+ 
+ /* ============================================================
+-   模块16：滚动条隐藏（统一合并）
++   Module 16: Scrollbar
+    ============================================================ */
+ body.iframe-content,
+ body.iframe-content .about-card,
+--- a/failsafe/html/pig/submit.js
++++ b/failsafe/html/pig/submit.js
+@@ -32,11 +32,11 @@
+ 	document.querySelectorAll('.file-tip').forEach(function(t){t.style.display='none';});
+ 	display.style.display='';
+ 	var file = input.files[0];
+-	var info='分区：'+(window.bkType||'')+'<br>大小：'+formatSize(file.size)+'<br>校验中...';
++	var info='Partition: '+(window.bkType||'')+'<br>Size: '+formatSize(file.size)+'<br>Calculating SHA256...';
+ 	display.innerHTML = info;
+ 	var reader = new FileReader();
+ 	reader.onload = function () {
+-		display.innerHTML = info.replace('校验中...','SHA256: '+sha256(reader.result));
++		display.innerHTML = info.replace('Calculating SHA256...','SHA256: '+sha256(reader.result));
+ 	};
+ 	reader.readAsArrayBuffer(file);
+ }
+@@ -62,7 +62,7 @@
+ 	var form = e.target;
+ 	var btn = form.querySelector('button[type=submit]');
+ 	btn.disabled = true;
+-	btn.textContent = '上传中...';
++	btn.textContent = 'Uploading...';
+ 
+ 	var fbInput = document.getElementById('flash-backup-input');
+ 	if (fbInput) {
+@@ -85,13 +85,13 @@
+ 		body: new FormData(form)
+ 	}).then(function(resp) {
+ 		if (!resp.ok) return showFail();
+-		showStep(1, '校验中...');
++		showStep(1, 'Verifying...');
+ 		pollUpgradeStatus();
+ 	}).catch(function() { showFail(); });
+ }
+ 
+ function showFail(isTypeMismatch) {
+-	document.querySelector('.card').innerHTML='<h2>验证失败</h2><div class="error"><p>'+(isTypeMismatch?'类型不匹配':'大小不匹配')+'</p></div><button onclick="window.open(\'term.html\',\'_blank\')">终端详情</button>';
++	document.querySelector('.card').innerHTML='<h2>Verification Failed</h2><div class="error"><p>'+(isTypeMismatch?'Image type mismatch':'Image size mismatch')+'</p></div><button onclick="window.open(\'term.html\',\'_blank\')">Terminal Details</button>';
+ }
+ function pollUpgradeStatus() {
+ 	var done = 0;
+@@ -104,15 +104,15 @@
+ 				done = 1;
+ 				var el = document.querySelector('.card');
+ 				if (!el) { el = document.createElement('div'); el.className = 'card'; (document.querySelector('main') || document.body).appendChild(el); }
+-				el.innerHTML = '<h2>更新完成</h2><p>按需自动或手动重启。</p><button onclick="if(confirm(\'确认重启？\')){fetch(\'/webterm/cmd\',{method:\'POST\',headers:{\'Content-Type\':\'text/plain\'},body:\'reset\'});showStep(3,\'设备重启中...\',3);pingDevice(3)}">手动重启</button>';
++				el.innerHTML = '<h2>Update Complete</h2><p>Device will reboot automatically or click button to reboot manually.</p><button onclick="if(confirm(\'Confirm reboot?\')){fetch(\'/webterm/cmd\',{method:\'POST\',headers:{\'Content-Type\':\'text/plain\'},body:\'reset\'});showStep(3,\'Device rebooting...\',3);pingDevice(3)}">Manual Reboot</button>';
+ 				return;
+ 			}
+-			if (s === 'flashing') { showStep(2, '写入中...'); return setTimeout(check, 1000); }
+-			showStep(1, '校验中...');
++			if (s === 'flashing') { showStep(2, 'Flashing...'); return setTimeout(check, 1000); }
++			showStep(1, 'Verifying...');
+ 			setTimeout(check, 500);
+ 		}).catch(function() { setTimeout(check, 2000); });
+ 	}
+-	showStep(1, '校验中...');
++	showStep(1, 'Verifying...');
+ 	setTimeout(check, 500);
+ }
+ 
+@@ -121,6 +121,6 @@
+ 	calcSHA256(this);
+ });
+ 
+-function checkReboot(){if(location.hash==='#reboot'){showStep(3,'设备重启中...',3);pingDevice(3);}}
++function checkReboot(){if(location.hash==='#reboot'){showStep(3,'Device rebooting...',3);pingDevice(3);}}
+ checkReboot();
+-window.addEventListener('hashchange',checkReboot);
+\ No newline at end of file
++window.addEventListener('hashchange',checkReboot);
+--- a/failsafe/html/pig/term.html
++++ b/failsafe/html/pig/term.html
+@@ -1,34 +1,34 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+-	<title>终端变量</title>
++	<title>Web Terminal & Environment</title>
+ 	<script src="common.js?v=f"></script>
+ 	<link rel="stylesheet" href="style.css?v=f">
+ </head>
+ <body class="iframe-content">
+ 	<div class="card">
+-		<h2><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-terminal"/></svg>终端变量</h2>
++		<h2><svg class="icon" viewBox="0 0 24 24"><use href="icons.svg?v=f#icon-terminal"/></svg>Web Terminal & Environment</h2>
+ 		<div class="terminal-container">
+-			<a href="term.html" target="_blank" class="terminal-expand" id="expandBtn" title="独立窗口打开">⧉</a>
++			<a href="term.html" target="_blank" class="terminal-expand" id="expandBtn" title="Open in New Window">⧉</a>
+ 			<div class="terminal-output-wrapper">
+ 				<div class="terminal-output" id="terminalOutput"></div>
+ 				<span class="terminal-status-bottom" id="connectionStatus">✗</span>
+ 			</div>
+ 			<div class="terminal-input-line">
+-				<span class="terminal-prompt">></span>
+-				<input type="text" class="terminal-input" id="terminalInput" placeholder="输入命令或变量名" autofocus>
+-				<button class="terminal-btn" id="sendBtn">发送</button>
+-				<button class="terminal-btn" id="abortBtn">中断</button>
+-				<button class="terminal-btn terminal-clear" id="clearBtn">清屏</button>
+-				<button class="terminal-btn active" id="rebootDev">重启</button>
+-				<button class="terminal-btn active" id="envToggle">折叠</button>
++				<span class="terminal-prompt">&gt;</span>
++				<input type="text" class="terminal-input" id="terminalInput" placeholder="Enter command or variable name" autofocus>
++				<button class="terminal-btn" id="sendBtn">Send</button>
++				<button class="terminal-btn" id="abortBtn">Abort</button>
++				<button class="terminal-btn terminal-clear" id="clearBtn">Clear</button>
++				<button class="terminal-btn active" id="rebootDev">Reboot</button>
++				<button class="terminal-btn active" id="envToggle">Collapse</button>
+ 				<div class="terminal-dropdown-menu" id="envMenu">
+-					<button class="terminal-btn active" id="queryEnv">查询</button>
+-					<button class="terminal-btn" id="updateEnv">修改</button>
+-					<button class="terminal-btn" id="deleteEnv">删除</button>
+-					<button class="terminal-btn active" id="resetEnv">重置</button>
++					<button class="terminal-btn active" id="queryEnv">Query</button>
++					<button class="terminal-btn" id="updateEnv">Set</button>
++					<button class="terminal-btn" id="deleteEnv">Delete</button>
++					<button class="terminal-btn active" id="resetEnv">Default</button>
+ 				</div>
+ 			</div>
+ 		</div>
+@@ -82,9 +82,9 @@
+ 			if (response.ok) {
+ 				var seq = parseInt(await response.text(), 10);
+ 				if (seq !== lastSeq) {
+-					await fetchOutput();
+-					lastSeq = seq;
+-					hasNewData = true;
++				await fetchOutput();
++				lastSeq = seq;
++				hasNewData = true;
+ 				}
+ 				ok = true;
+ 			}
+@@ -149,23 +149,23 @@
+ 	abortBtn.addEventListener('click', abortCommand);
+ 
+ 	document.getElementById('rebootDev').addEventListener('click', function () {
+-		if (confirm('确认重启？')) { postCommand('reset'); }
++		if (confirm('Confirm reboot device?')) { postCommand('reset'); }
+ 	});
+ 
+ 	var expandBtn = document.getElementById('expandBtn');
+ 	var isFrame = window.self !== window.top;
+ 	expandBtn.href = isFrame ? 'term.html' : 'index.html';
+ 	expandBtn.target = isFrame ? '_blank' : '';
+-	expandBtn.title = isFrame ? '大窗' : '返回';
++	expandBtn.title = isFrame ? 'Open in New Window' : 'Back to Dashboard';
+ 
+ 	var envMenu = document.getElementById('envMenu');
+ 	envMenu.classList.add('show');
+ 
+ 	var envToggle = document.getElementById('envToggle');
+-	envToggle.textContent = '折叠';
++	envToggle.textContent = 'Collapse';
+ 
+ 	envToggle.addEventListener('click', function () {
+-		envToggle.textContent = envMenu.classList.toggle('show') ? '折叠' : '展开';
++		envToggle.textContent = envMenu.classList.toggle('show') ? 'Collapse' : 'Expand';
+ 	});
+ 
+ 	document.getElementById('queryEnv').addEventListener('click', function () {
+@@ -175,20 +175,20 @@
+ 
+ 	document.getElementById('updateEnv').addEventListener('click', function () {
+ 		var n = getInput();
+-		if (!n) { alert('输入变量名'); return; }
+-		var v = prompt('修改 ' + n + ' 的值:');
++		if (!n) { alert('Enter variable name'); return; }
++		var v = prompt('Edit value of ' + n + ':');
+ 		if (v !== null) { postAndPoll('setenv ' + n + ' ' + v + '; saveenv'); }
+ 	});
+ 
+ 	document.getElementById('deleteEnv').addEventListener('click', function () {
+ 		var n = getInput();
+-		if (!n) { alert('输入变量名'); return; }
+-		if (confirm('确认删除 ' + n + '？')) { postAndPoll('setenv ' + n + '; saveenv'); }
++		if (!n) { alert('Enter variable name'); return; }
++		if (confirm('Confirm delete ' + n + '?')) { postAndPoll('setenv ' + n + '; saveenv'); }
+ 	});
+ 
+ 	document.getElementById('resetEnv').addEventListener('click', function () {
+ 		var n = getInput();
+-		var msg = n ? '将 ' + n + ' 重置为缺省值？' : '重置全部为缺省值？';
++		var msg = n ? 'Reset ' + n + ' to default?' : 'Reset ALL environment variables to defaults?';
+ 		var cmd = n ? 'env default -f ' + n + '; saveenv' : 'env default -a; saveenv';
+ 		if (confirm(msg)) { postAndPoll(cmd); }
+ 	});
+@@ -197,4 +197,4 @@
+ })();
+ 	</script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
+--- a/failsafe/html/pig/update.html
++++ b/failsafe/html/pig/update.html
+@@ -1,5 +1,5 @@
+ <!DOCTYPE html>
+-<html lang="zh">
++<html lang="en">
+ <head>
+ 	<meta charset="UTF-8">
+ 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+@@ -9,15 +9,15 @@
+ </head>
+ <body class="iframe-content">
+ 	<div class="card">
+-		<h2 class="has-tabs"><svg class="icon" viewBox="0 0 24 24"><use id="update-icon" href="icons.svg?v=f#icon-upload"/></svg><span id="update-title">更新固件</span><span class="tab-indicator" id="tab-indicator"></span></h2>
++		<h2 class="has-tabs"><svg class="icon" viewBox="0 0 24 24"><use id="update-icon" href="icons.svg?v=f#icon-upload"/></svg><span id="update-title">Firmware Update</span><span class="tab-indicator" id="tab-indicator"></span></h2>
+ 
+ 		<div class="tab-nav">
+-			<div class="tab-item active" data-tab="firmware">固件</div>
++			<div class="tab-item active" data-tab="firmware">Firmware</div>
+ 			<div class="tab-item" data-tab="uboot">U-BOOT</div>
+ 			<div class="tab-item" data-tab="art">ART</div>
+ 			<div class="tab-item" data-tab="cdt">CDT</div>
+-			<div class="tab-item" data-tab="ptable">分区表</div>
+-			<div class="tab-item" data-tab="initramfs">内存启动</div>
++			<div class="tab-item" data-tab="ptable">Partition Table</div>
++			<div class="tab-item" data-tab="initramfs">RAM Boot</div>
+ 		</div>
+ 
+ 		<p id="update-desc"></p>
+@@ -26,9 +26,9 @@
+ 			<input type="hidden" name="auto_reboot" id="auto-reboot-input" value="1">
+ 			<div class="form-group">
+ 				<label for="update-file" id="update-label"></label>
+-				<input type="file" id="update-file" aria-label="选择文件" required>
++				<input type="file" id="update-file" aria-label="Choose File" required>
+ 			</div>
+-			<div class="button-container"><button type="submit" id="update-btn">确认</button></div>
++			<div class="button-container"><button type="submit" id="update-btn">Update</button></div>
+ 		</form>
+ 		<div class="tips" id="update-tips">
+ 			<ul id="update-tips-list"></ul>
+@@ -37,66 +37,66 @@
+ 	<script src="submit.js?v=f"></script>
+ 	<script>
+ 	(function() {
+-		var commonTips = ['更新过程中不能断开设备的电源；', 'REBOOT_TIP'];
++		var commonTips = ['Do not disconnect device power during update;', 'REBOOT_TIP'];
+ 		var commonAccept = '.bin,.BIN,.img,.IMG';
+ 		var tabData = {
+ 			firmware: {
+-				name: '固件', icon: 'icon-upload',
++				name: 'Firmware', icon: 'icon-upload',
+ 				accept: '.ubi,.UBI,.trx,.TRX'
+ 			},
+ 			uboot: {
+ 				name: 'U-BOOT', icon: 'icon-hard-drive',
+ 				accept: '.elf,.ELF,.mbn,.MBN',
+ 				danger: true,
+-				tips: ['请确认所选的U-BOOT文件是正确的；', '更新U-BOOT<span style="color:red">非常危险</span>，可能会损坏设备；', 'REBOOT_TIP']
++				tips: ['Make sure the selected U-Boot file is correct for this device;', 'Updating U-Boot is <span style="color:red">VERY DANGEROUS</span> and may brick the device;', 'REBOOT_TIP']
+ 			},
+ 			art: {
+ 				name: 'ART', icon: 'icon-wifi',
+-				note: '(Atheros无线芯片的频率校正数据)',
++				note: ' (Atheros Radio Test wireless calibration data)',
+ 				accept: '.art,.ART,art.*,ART.*'
+ 			},
+ 			cdt: {
+ 				name: 'CDT', icon: 'icon-sliders',
+-				note: '(Configuration Data Table, 配置数据表)',
++				note: ' (Configuration Data Table)',
+ 				accept: '.cdt,.CDT,cdt.*,CDT.*',
+ 				danger: true,
+-				tips: ['请确认所选的CDT文件是正确的；', '更新CDT<span style="color:red">非常危险</span>，可能会损坏设备；', 'REBOOT_TIP']
++				tips: ['Make sure the selected CDT file is correct for this device;', 'Updating CDT is <span style="color:red">VERY DANGEROUS</span> and may brick the device;', 'REBOOT_TIP']
+ 			},
+ 			ptable: {
+ 				name: 'GPT/MIBIB', icon: 'icon-storage',
+-				desc: '将更新此设备的<b>PARTITION TABLE</b>(GPT/MIBIB)。<br>EMMC选<b>GPT</b>，NOR/NAND选<b>MIBIB</b>，请选择要更新的<b>分区表文件</b>并点击<b>确认</b>按钮。',
+-				label: '请选择<b>GPT/MIBIB文件</b>',
++				desc: 'Update device <b>PARTITION TABLE</b> (GPT/MIBIB).<br>Choose <b>GPT</b> for eMMC or <b>MIBIB</b> for NOR/NAND, then click <b>Update</b> button.',
++				label: 'Select <b>GPT/MIBIB file</b>',
+ 				accept: '.gpt,.GPT,.mibib,.MIBIB',
+ 				danger: true,
+ 				tips: [
+-					'请确认所选的分区表文件是正确的；',
+-					'更新分区表<span style="color:red">非常危险</span>，可能会损坏设备；',
++					'Make sure the selected partition table file is correct for this device;',
++					'Updating partition table is <span style="color:red">VERY DANGEROUS</span> and may damage the partition layout;',
+ 					'REBOOT_TIP'
+ 				]
+ 			},
+ 			initramfs: {
+ 				name: 'INITRAMFS', icon: 'icon-rocket',
+-				title: '内存启动',
+-				desc: '将从内存中运行<b>INITRAMFS系统</b>。<br>选择适合本设备启动的<b>initramfs文件</b>并点击<b>确认</b>按钮。',
+-				label: '请选择<b>INITRAMFS文件</b>',
++				title: 'RAM Boot',
++				desc: 'Boot an <b>INITRAMFS system</b> directly from RAM without writing to flash.<br>Choose an <b>initramfs image</b> compatible with this device and click <b>Boot</b> button.',
++				label: 'Select <b>INITRAMFS file</b>',
+ 				fullAccept: '.itb,.uImage,.zImage',
+ 				tips: [
+-					'请确认所选的initramfs文件是正确的；',
+-					'运行内存系统不影响闪存中的数据；',
+-					'可以断开电源终止启动。'
++					'Make sure the selected initramfs image is compatible with this board;',
++					'Running in RAM does not alter flash memory contents;',
++					'Power cycle the device to abort or reboot.'
+ 				]
+ 			}
+ 		};
+ 
+ 		function buildDesc(d) {
+-			return d.desc || ('将更新此设备的<b>' + d.name + '</b>' + (d.note || '') + '。<br>请选择要更新的<b>' + d.name + '文件</b>并点击<b>确认</b>按钮。');
++			return d.desc || ('Update device <b>' + d.name + '</b>' + (d.note || '') + '.<br>Choose the <b>' + d.name + ' file</b> and click <b>Update</b> button.');
+ 		}
+ 
+ 		function buildTips(d) {
+-			var tips = d.tips ? d.tips.slice() : ['请确认所选的' + d.name + '文件是正确的；'].concat(commonTips);
++			var tips = d.tips ? d.tips.slice() : ['Make sure the selected ' + d.name + ' file is correct;'].concat(commonTips);
+ 			var autoReboot = true;
+ 			try { autoReboot = localStorage.getItem('auto_reboot') !== '0'; } catch (e) {}
+-			var rebootTip = autoReboot ? '更新完成后将自动重启。' : '按需自动或手动重启。';
++			var rebootTip = autoReboot ? 'Device will restart automatically after update.' : 'Reboot manually or automatically as configured.';
+ 			for (var i = 0; i < tips.length; i++) {
+ 				if (tips[i] === 'REBOOT_TIP') {
+ 					tips[i] = rebootTip;
+@@ -129,7 +129,7 @@
+ 				tab.classList.toggle('active', tab.getAttribute('data-tab') === tabName);
+ 			});
+ 
+-			var title = d.title || ('更新' + d.name);
++			var title = d.title || ('Update ' + d.name);
+ 			el.title.textContent = title;
+ 			document.title = title;
+ 			window.bkType = d.name;
+@@ -139,7 +139,7 @@
+ 			el.file.name = tabName;
+ 			el.file.accept = buildAccept(d);
+ 			el.file.value = '';
+-			el.label.innerHTML = d.label || ('请选择<b>' + d.name + '文件</b>');
++			el.label.innerHTML = d.label || ('Select <b>' + d.name + ' file</b>');
+ 			el.tipsList.innerHTML = '<li class="file-tip">' + buildTips(d).join('</li><li class="file-tip">') + '</li><li id="sha256-display" style="display:none;list-style:none"></li>';
+ 			el.tips.classList.toggle('tips-danger', !!d.danger);
+ 
+@@ -160,4 +160,4 @@
+ 	})();
+ 	</script>
+ </body>
+-</html>
+\ No newline at end of file
++</html>
