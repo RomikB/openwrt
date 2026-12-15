@@ -1,14 +1,41 @@
 #!/bin/sh
 # ==============================================================================
 # Script: 10-apk-core-repo
-# Purpose: Point core package repository feed to custom GitHub Pages repository.
+# Purpose: Point core userland and versioned kernel/kmod package repositories
+#          to custom GitHub Pages feeds.
 # ==============================================================================
 
 DISTFEEDS="/etc/apk/repositories.d/distfeeds.list"
+BASE_REPO="https://romikb.github.io/releases/25.12-SNAPSHOT/targets/ipq53xx/ipq53xx_32/packages/packages.adb"
 
 [ -f "$DISTFEEDS" ] || return 0 2>/dev/null || exit 0
 
-# 1. Substitute openwrt_core URL with custom GitHub Pages repository
+# 1. Substitute openwrt_core URL with unversioned GitHub Pages userland repository
 sed -i 's|https://downloads.openwrt.org/releases/25.12-SNAPSHOT/targets/ipq53xx/[^/]*/packages|https://romikb.github.io/releases/25.12-SNAPSHOT/targets/ipq53xx/ipq53xx_32/packages|g' "$DISTFEEDS"
+
+# 2. Add build-dated kernel/kmod repository matching DISTRIB_RELEASE (e.g. 25.12-20261214)
+KMODS_REPO=""
+if [ -f /etc/openwrt_release ]; then
+	DISTRIB_RELEASE=""
+	. /etc/openwrt_release
+	if [ -n "$DISTRIB_RELEASE" ] && [ "$DISTRIB_RELEASE" != "25.12-SNAPSHOT" ]; then
+		KMODS_REPO="https://romikb.github.io/releases/${DISTRIB_RELEASE}/targets/ipq53xx/ipq53xx_32/packages/packages.adb"
+	fi
+fi
+
+if [ -n "$KMODS_REPO" ] && ! grep -qF "$KMODS_REPO" "$DISTFEEDS"; then
+	if grep -qF "$BASE_REPO" "$DISTFEEDS"; then
+		TMP_FILE="${DISTFEEDS}.tmp"
+		if awk -v base="$BASE_REPO" -v kmods="$KMODS_REPO" '
+			{ print; if ($0 == base) print kmods }
+		' "$DISTFEEDS" > "$TMP_FILE"; then
+			mv "$TMP_FILE" "$DISTFEEDS"
+		else
+			rm -f "$TMP_FILE"
+		fi
+	else
+		printf '%s\n' "$KMODS_REPO" >> "$DISTFEEDS"
+	fi
+fi
 
 return 0 2>/dev/null || exit 0
