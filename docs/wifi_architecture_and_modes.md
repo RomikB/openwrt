@@ -240,12 +240,18 @@
 
 ### 6.5. Wi-Fi 7 Multi-Link Operation (MLO)
 * **Назначение**: Одновременная передача данных одного клиента через оба диапазона (2.4G + 5G) для суммирования пропускной способности и минимальных задержек.
+* **Критичные инварианты QSDK 12.5 (`qca_ol.ko` / `umac.ko`)**:
+  1. **Имя MLD master netdev должно начинаться с `mld`** (`mld-ap0`, `mld-sta0`, `mld0`): обработчик `NETDEV_DOWN` в `qca_ol.ko` (`.text+0x77f0`, проверки `strncmp(dev->name, "wifi", 4)` и `strncmp(dev->name, "mld", 3)`) пропускает только `wifi*` и `mld*`. Для имён вроде `ap-mld0` / `sta-mld0` / `hostap_mld0` драйвер ошибочно читает указатель на `vap` по смещению `0x5b0` из структуры `bonding` и передаёт его в `wlan_vap_get_opmode()`, что вызывает kernel panic при `down`/`del`.
+  2. **Нормализация автоимени OpenWrt 25**: `package/network/config/wifi-scripts/files/lib/netifd/wireless.uc` подставляет `config.mode + "-mld" + idx` (`ap-mld0` / `sta-mld0`). Скрипты `qcawifi.sh` и `wpa_supplicant_config.sh` автоматически нормализуют их в `mld-ap*` / `mld-sta*`, а системный `mld-wifi0` не затрагивается.
+  3. **Запрещён `ip link set nomaster` на MLD-привязанных link VAP (`ath0`/`ath1`) перед `iw dev del`**: освобождение bonding и PPE LAG должно выполняться самим `umac.ko` (`osif_mldev_link_delete_bond`) внутри `iw dev del`, иначе возникает `-EINVAL (-22)`.
+  4. **Обычные VAP (`ath*`) нельзя переименовывать в `wifi*`**: `wifi0`/`wifi1` — это физические радиомодули, а для `ath*` обработчик `NETDEV_DOWN` в `qca_ol.ko` обязан выполнять `osif_vap_netdev_close_mlo()` и `osif_vap_netdev_close_mbssid()`.
 * **План реализации**:
   1. В ядре QSDK присутствуют структуры `MLO_MGR` (`mlo_mbssid disabled in lower band radios`).
-  2. Следить за стабилизацией поддержки 802.11be MLO в апстриме OpenWrt и hostapd (пока является экспериментальной технологией).
+  2. AP MLO (`mld-ap0`) и жизненный цикл `wifi down`/`up` + переходы `MLO ↔ standalone` подтверждены на RD15; отдельно остаётся проверка STA MLO (`mld-sta0`).
 
 ### 6.6. Оптимизация DFS (Zero-Wait DFS / Pre-CAC)
 * **Назначение**: Устранение 60-секундного молчания роутера при старте на каналах 52–64 за счёт предварительного фонового сканирования радарного спектра вторым приёмником.
+* **Предупреждение Q6 FW (`wal_dfs.c:1125`)**: запрещено передавать `radartool ... usenol 0` в прошивку — `WAL_PDEV_PARAM_SET_USE_NOL=0` запускает таймер 20+1 мин в `q6_fw2`, вызывающий фатальный `TARGET ASSERT`. При необходимости пропуска CAC на хост-стороне допустимы только `ignorecac 1` и `disable`.
 * **План реализации**:
   1. Исследовать наличие поддержки Pre-CAC в прошивке QCN6432 (в dmesg фиксируется сообщение `[ath1]: dfs channel(64) is not pre cac channel, break`).
   2. При наличии поддержки — настроить пре-сканирование для ускорения готовности 5G на радарных частотах.
