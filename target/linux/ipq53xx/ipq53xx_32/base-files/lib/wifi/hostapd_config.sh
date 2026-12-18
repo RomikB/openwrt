@@ -48,7 +48,7 @@ generate_hostapd_conf() {
 	qcawifi_eval_mld_iface "$iface"
 
 	config_get ifname "$iface" ifname ""
-	# For MLO sections, UCI ifname denotes the MLD master netdev (e.g. ap-mld0),
+	# For MLO sections, UCI ifname denotes the MLD master netdev (e.g. mld-ap0),
 	# so physical link VAPs must still allocate per-radio athX names.
 	[ "$QC_MLD_ACTIVE" -eq 1 ] && ifname=""
 	[ -z "$ifname" ] && {

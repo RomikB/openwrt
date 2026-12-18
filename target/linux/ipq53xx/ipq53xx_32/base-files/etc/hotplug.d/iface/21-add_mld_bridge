@@ -1,0 +1,18 @@
+#!/bin/sh
+# Keep active Wi-Fi 7 AP MLD master netdev(s) attached to br-lan on interface reloads
+
+[ "$ACTION" = "ifup" ] || return 0 2>/dev/null || exit 0
+[ "$INTERFACE" = "lan" ] || return 0 2>/dev/null || exit 0
+[ -d /sys/class/net/br-lan ] || return 0 2>/dev/null || exit 0
+
+for mld_path in /sys/class/net/mld-ap*; do
+	[ -d "$mld_path" ] || continue
+	mld_if="$(basename "$mld_path")"
+	[ -f "/var/run/hostapd-mld-${mld_if}.pid" ] || continue
+	# Skip if already enslaved to br-lan or another bridge (e.g. br-guest)
+	[ -e "${mld_path}/master" ] && continue
+	echo 1 > "/proc/sys/net/ipv6/conf/${mld_if}/disable_ipv6" 2>/dev/null || true
+	ip link set "$mld_if" up 2>/dev/null || true
+	brctl addif br-lan "$mld_if" 2>/dev/null || ip link set "$mld_if" master br-lan 2>/dev/null || true
+	logger -t hotplug-mld "Re-attached ${mld_if} to br-lan on $INTERFACE $ACTION"
+done

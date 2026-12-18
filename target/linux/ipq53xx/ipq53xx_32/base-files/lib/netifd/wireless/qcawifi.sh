@@ -88,6 +88,153 @@ stop_iface_daemons() {
 	fi
 }
 
+MLD_LOCK="/var/lock/qca-wifi-mld.lock"
+
+is_safe_mld_ifname() {
+	case "$1" in
+		mld*) return 0 ;;
+		*)    return 1 ;;
+	esac
+}
+
+mld_mac_in_use_by_links() {
+	local want_mac
+	want_mac=$(echo "$1" | tr 'A-Z' 'a-z')
+	[ -n "$want_mac" ] || return 1
+	local d name cur_mld
+	for d in /sys/class/net/ath0 /sys/class/net/ath0[0-9]* /sys/class/net/ath1 /sys/class/net/ath1[0-9]*; do
+		[ -d "$d" ] || continue
+		name=$(basename "$d")
+		cur_mld=$(get_iface_mld_addr "$name" | tr 'A-Z' 'a-z')
+		[ "$cur_mld" = "$want_mac" ] && return 0
+	done
+	return 1
+}
+
+destroy_mld_netdev() {
+	local mld_name="$1"
+	[ -d "/sys/class/net/${mld_name}" ] || return 0
+
+	# Detach from every bridge this MLD master may be enslaved to
+	local br_entry br_name
+	for br_entry in /sys/class/net/*/brif/"${mld_name}"; do
+		[ -e "$br_entry" ] || continue
+		br_name=$(basename "$(dirname "$(dirname "$br_entry")")")
+		brctl delif "$br_name" "$mld_name" 2>/dev/null || true
+	done
+
+	if is_safe_mld_ifname "$mld_name"; then
+		# Interface name MUST start with "mld" so qca_ol.ko NETDEV_DOWN notifier skips it.
+		ip link set "$mld_name" down 2>/dev/null || true
+		iw dev "$mld_name" del 2>/dev/null || true
+	else
+		# Legacy non-"mld*" name: down/del panics qca_ol.ko in NETDEV_DOWN notifier.
+		logger -t mac80211 "WARNING: refusing down/del on non-mld* MLD netdev $mld_name (qca_ol panic guard)"
+		ip link set "$mld_name" nomaster 2>/dev/null || true
+	fi
+}
+
+cleanup_mld_masters() {
+	local kind="$1"
+	local mld_dev mld_name mld_addr patterns
+	if [ "$kind" = "ap" ]; then
+		patterns="/sys/class/net/mld-ap* /sys/class/net/ap-mld* /sys/class/net/hostap_mld*"
+	else
+		patterns="/sys/class/net/mld-sta* /sys/class/net/sta-mld*"
+	fi
+
+	for mld_dev in $patterns; do
+		[ -d "$mld_dev" ] || continue
+		mld_name=$(basename "$mld_dev")
+		mld_addr=$(cat "$mld_dev/address" 2>/dev/null)
+		if [ -n "$mld_addr" ] && [ "$mld_addr" != "00:00:00:00:00:00" ] && mld_mac_in_use_by_links "$mld_addr"; then
+			continue
+		fi
+		destroy_mld_netdev "$mld_name"
+	done
+}
+
+init_radio_device() {
+	local dev="$1"
+	local wlandev="wifi0"
+	[ "$dev" = "radio1" ] && wlandev="wifi1"
+	local country=$(uci -q get wireless."$dev".country)
+	[ -z "$country" ] && country="CN"
+	country=$(echo "$country" | tr 'a-z' 'A-Z')
+	if [ -n "$country" ] && [ -x /usr/sbin/cfg80211tool ]; then
+		local i=0
+		while [ $i -lt 10 ]; do
+			[ -d "/sys/class/net/${wlandev}" ] && break
+			sleep 1
+			i=$((i + 1))
+		done
+		# Strip control/binary chars (e.g. trailing ASCII 0x04) returned by driver
+		local cur_country=$(/usr/sbin/cfg80211tool "$wlandev" getCountry 2>/dev/null | awk -F: '{print $2}' | tr -cd 'A-Za-z0-9' | cut -c1-2 | tr 'a-z' 'A-Z')
+		local init_file="/var/run/mac80211-${wlandev}.init"
+
+		if [ ! -f "$init_file" ] || [ "$cur_country" != "$country" ]; then
+			if [ "$cur_country" != "$country" ]; then
+				/usr/sbin/cfg80211tool "$wlandev" setCountry "$country" 2>/dev/null || true
+			fi
+			/usr/sbin/cfg80211tool "$wlandev" bsta_fixed_idmask 255 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" rpt_max_phy 1 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" set_bcnburst 1 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" ce_debug_stats 1 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" sIgmpDscpOvrid 1 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" sIgmpDscpTidMap 6 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" enable_ol_stats 1 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" txbf_snd_int 100 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" obss_rssi_th 35 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" obss_rxrssi_th 35 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" discon_time 10 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" reconfig_time 60 2>/dev/null || true
+			/usr/sbin/cfg80211tool "$wlandev" CSwOpts 0x31 2>/dev/null || true
+			sysctl -w dev.nss.n2hcfg.n2h_queue_limit_core0=256 >/dev/null 2>&1 || true
+			sysctl -w dev.nss.n2hcfg.n2h_queue_limit_core1=256 >/dev/null 2>&1 || true
+			ip link set "$wlandev" up 2>/dev/null || true
+			touch "$init_file"
+		fi
+	fi
+}
+
+schedule_partner_reload() {
+	local other_dev="$1"
+	local require_up="${2:-0}"
+	local kind="${3:-ap}"
+	[ -n "$other_dev" ] || return 0
+	[ "$(uci -q get wireless."${other_dev}".disabled)" = "1" ] && return 0
+
+	local p_if="ath0" p_sta_if="ath01"
+	if [ "$other_dev" = "radio1" ]; then
+		p_if="ath1"
+		p_sta_if="ath11"
+	fi
+
+	(
+		sleep 1
+		[ "$(uci -q get wireless."${other_dev}".disabled)" = "1" ] && exit 0
+		if [ "$require_up" = "1" ]; then
+			# Only bounce if netifd still considers partner radio up (not a global wifi down)
+			ubus call network.wireless status "{\"device\":\"${other_dev}\"}" 2>/dev/null | grep -q '"up": true' || exit 0
+		fi
+		if [ "$kind" = "ap" ]; then
+			local cur_mld want_mld
+			cur_mld=$(get_iface_mld_addr "$p_if" | tr 'A-Z' 'a-z')
+			want_mld=$(sed -n 's/^mld_mac_addr=//p' "/var/run/hostapd-${p_if}.conf" 2>/dev/null | head -n 1 | tr 'A-Z' 'a-z')
+			[ -S "/var/run/hostapd/${p_if}" ] && [ "$cur_mld" = "$want_mld" ] && exit 0
+		elif [ "$kind" = "sta" ]; then
+			local cur_mld want_mld
+			cur_mld=$(get_iface_mld_addr "$p_sta_if" | tr 'A-Z' 'a-z')
+			want_mld=$(sed -n 's/^sta_mld_addr=//p' "/var/run/wpa_supplicant-${p_sta_if}.conf" 2>/dev/null | head -n 1 | tr 'A-Z' 'a-z')
+			[ -S "/var/run/wpa_supplicant/${p_sta_if}" ] && [ "$cur_mld" = "$want_mld" ] && exit 0
+		fi
+		logger -t mac80211 "Reloading partner radio ${other_dev} (${kind}) to synchronize MLO state"
+		ubus call network.wireless down "{\"device\":\"${other_dev}\"}" >/dev/null 2>&1 || true
+		sleep 1
+		ubus call network.wireless up "{\"device\":\"${other_dev}\"}" >/dev/null 2>&1 || true
+	) </dev/null >/dev/null 2>&1 &
+}
+
 ensure_mld_netdev() {
 	local mld_name="$1"
 	local mld_mac="$2"
@@ -95,6 +242,22 @@ ensure_mld_netdev() {
 	local wlanmode="${4:-__ap}"
 
 	[ -n "$mld_name" ] && [ -n "$mld_mac" ] || return 0
+
+	if ! is_safe_mld_ifname "$mld_name"; then
+		logger -t mac80211 "WARNING: MLD interface '$mld_name' does not start with 'mld'; qca_ol.ko will panic on NETDEV_DOWN"
+	fi
+
+	local cur_mld_mac=""
+	local want_mld_mac
+	want_mld_mac=$(echo "$mld_mac" | tr 'A-Z' 'a-z')
+	[ -r "/sys/class/net/${mld_name}/address" ] && \
+		cur_mld_mac=$(cat "/sys/class/net/${mld_name}/address" 2>/dev/null | tr 'A-Z' 'a-z')
+
+	if [ -d "/sys/class/net/${mld_name}" ] && [ "$cur_mld_mac" != "$want_mld_mac" ]; then
+		if is_safe_mld_ifname "$mld_name" && ! mld_mac_in_use_by_links "$cur_mld_mac"; then
+			destroy_mld_netdev "$mld_name"
+		fi
+	fi
 
 	if [ ! -d "/sys/class/net/${mld_name}" ]; then
 		local mld_phy=""
@@ -128,10 +291,12 @@ ensure_vap_netdev() {
 		fi
 		# MLD mode changed for this VAP: recreate interface so umac.ko updates MLD context
 		stop_iface_daemons "$ifname"
-		ip link set "$ifname" nomaster 2>/dev/null || true
+		# Never run `ip link set nomaster` on an MLD-bound slave: let `iw dev del`
+		# invoke umac.ko's osif_mldev_link_delete_bond to release bonding/PPE LAG cleanly.
+		[ -z "$cur_mld" ] && ip link set "$ifname" nomaster 2>/dev/null || true
 		ip link set "$ifname" down 2>/dev/null || true
 		iw dev "$ifname" del 2>/dev/null || true
-		[ -z "$cur_mld" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
+		[ -z "$cur_mld" ] && [ -d "/sys/class/net/${ifname}" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
 	fi
 
 	local wlandev="wifi0"
@@ -288,9 +453,11 @@ restart_hostapd_instance() {
 
 	# Detach from bridge before starting hostapd; hostapd attaches via bridge=
 	# in its config and fails with EBUSY if the interface is already enslaved.
-	ip link set "$ifname" nomaster 2>/dev/null || true
-	if [ -n "$bridge" ] && [ -d "/sys/class/net/${bridge}" ]; then
-		brctl delif "$bridge" "$ifname" 2>/dev/null || true
+	if [ -z "$(get_iface_mld_addr "$ifname")" ]; then
+		ip link set "$ifname" nomaster 2>/dev/null || true
+		if [ -n "$bridge" ] && [ -d "/sys/class/net/${bridge}" ]; then
+			brctl delif "$bridge" "$ifname" 2>/dev/null || true
+		fi
 	fi
 	# Ensure interface is down before hostapd initializes driver mode
 	ip link set "$ifname" down 2>/dev/null || true
@@ -691,10 +858,22 @@ mac80211_setup_vif() {
 	local link_ifname=""
 	if [ "$mlo" -eq 1 ]; then
 		if [ "$is_sta" -eq 1 ]; then
-			mld_ifname="${ifname:-sta-mld0}"
+			# Normalize OpenWrt 25 netifd wireless.uc auto-names (sta-mld0 -> mld-sta0)
+			# and enforce the "mld" prefix required by qca_ol.ko NETDEV_DOWN notifier.
+			case "$ifname" in
+				"")        mld_ifname="mld-sta0" ;;
+				sta*-mld*) mld_ifname="mld-${ifname%%-mld*}${ifname#*-mld}" ;;
+				mld*)      mld_ifname="$ifname" ;;
+				*)         mld_ifname="mld-${ifname}" ;;
+			esac
 			ifname=""
 		elif [ "$mode" = "ap" ] || [ "$mode" = "ap-wds" ]; then
-			mld_ifname="${ifname:-ap-mld0}"
+			case "$ifname" in
+				"")       mld_ifname="mld-ap0" ;;
+				ap*-mld*) mld_ifname="mld-${ifname%%-mld*}${ifname#*-mld}" ;;
+				mld*)     mld_ifname="$ifname" ;;
+				*)        mld_ifname="mld-${ifname}" ;;
+			esac
 			ifname=""
 		fi
 	fi
@@ -734,11 +913,11 @@ mac80211_setup_vif() {
 			local cur_mld=$(get_iface_mld_addr "$link_ifname")
 			stop_iface_daemons "$link_ifname"
 			if [ -d "/sys/class/net/${link_ifname}" ]; then
-				ip link set "$link_ifname" nomaster 2>/dev/null || true
+				[ -z "$cur_mld" ] && ip link set "$link_ifname" nomaster 2>/dev/null || true
 				ip link set "$link_ifname" down 2>/dev/null || true
 				if [ -n "$cur_mld" ] || { [ "$link_ifname" != "ath0" ] && [ "$link_ifname" != "ath1" ]; }; then
 					iw dev "$link_ifname" del 2>/dev/null || true
-					[ -z "$cur_mld" ] && wlanconfig "$link_ifname" destroy 2>/dev/null || true
+					[ -z "$cur_mld" ] && [ -d "/sys/class/net/${link_ifname}" ] && wlanconfig "$link_ifname" destroy 2>/dev/null || true
 				fi
 			fi
 		fi
@@ -820,47 +999,14 @@ mac80211_setup_vif() {
 
 drv_mac80211_setup() {
 	local dev="$1"
+	local other_dev="radio1"
+	[ "$dev" = "radio1" ] && other_dev="radio0"
 
-	# Apply country code to radio physical device
-	local wlandev="wifi0"
-	[ "$dev" = "radio1" ] && wlandev="wifi1"
-	local country=$(uci -q get wireless."$dev".country)
-	[ -z "$country" ] && country="CN"
-	country=$(echo "$country" | tr 'a-z' 'A-Z')
-	if [ -n "$country" ] && [ -x /usr/sbin/cfg80211tool ]; then
-		local i=0
-		while [ $i -lt 10 ]; do
-			[ -d "/sys/class/net/${wlandev}" ] && break
-			sleep 1
-			i=$((i + 1))
-		done
-		# Strip control/binary chars (e.g. trailing ASCII 0x04) returned by driver
-		local cur_country=$(/usr/sbin/cfg80211tool "$wlandev" getCountry 2>/dev/null | awk -F: '{print $2}' | tr -cd 'A-Za-z0-9' | cut -c1-2 | tr 'a-z' 'A-Z')
-		local init_file="/var/run/mac80211-${wlandev}.init"
+	mkdir -p /var/lock
+	lock "$MLD_LOCK"
 
-		if [ ! -f "$init_file" ] || [ "$cur_country" != "$country" ]; then
-			if [ "$cur_country" != "$country" ]; then
-				/usr/sbin/cfg80211tool "$wlandev" setCountry "$country" 2>/dev/null || true
-			fi
-			/usr/sbin/cfg80211tool "$wlandev" bsta_fixed_idmask 255 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" rpt_max_phy 1 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" set_bcnburst 1 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" ce_debug_stats 1 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" sIgmpDscpOvrid 1 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" sIgmpDscpTidMap 6 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" enable_ol_stats 1 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" txbf_snd_int 100 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" obss_rssi_th 35 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" obss_rxrssi_th 35 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" discon_time 10 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" reconfig_time 60 2>/dev/null || true
-			/usr/sbin/cfg80211tool "$wlandev" CSwOpts 0x31 2>/dev/null || true
-			sysctl -w dev.nss.n2hcfg.n2h_queue_limit_core0=256 >/dev/null 2>&1 || true
-			sysctl -w dev.nss.n2hcfg.n2h_queue_limit_core1=256 >/dev/null 2>&1 || true
-			ip link set "$wlandev" up 2>/dev/null || true
-			touch "$init_file"
-		fi
-	fi
+	# Apply country code and baseline parameters to radio physical device
+	init_radio_device "$dev"
 
 	# Regenerate hostapd and wpa_supplicant configurations from UCI
 	[ -x /lib/wifi/hostapd_config.sh ] && /lib/wifi/hostapd_config.sh all
@@ -871,8 +1017,14 @@ drv_mac80211_setup() {
 	vap_count_r0=1
 	vap_count_r1=1
 
-	local prefix="ath0"
-	[ "$dev" = "radio1" ] && prefix="ath1"
+	local prefix="ath0" other_prefix="ath1"
+	if [ "$dev" = "radio1" ]; then
+		prefix="ath1"
+		other_prefix="ath0"
+	fi
+
+	local mld_torn_down=0
+	local partner_reload_kind=""
 
 	# Terminate any leftover daemons whose configs no longer exist (e.g. interface disabled)
 	for ifname in "${prefix}" "${prefix}1" "${prefix}2" "${prefix}3"; do
@@ -887,38 +1039,58 @@ drv_mac80211_setup() {
 		if [ ! -f "/var/run/hostapd-${ifname}.conf" ] && [ ! -f "/var/run/wpa_supplicant-${ifname}.conf" ]; then
 			local cur_mld=$(get_iface_mld_addr "$ifname")
 			if [ -d "/sys/class/net/${ifname}" ]; then
-				ip link set "$ifname" nomaster 2>/dev/null || true
+				[ -z "$cur_mld" ] && ip link set "$ifname" nomaster 2>/dev/null || true
 				ip link set "$ifname" down 2>/dev/null || true
 				if [ -n "$cur_mld" ] || { [ "$ifname" != "ath0" ] && [ "$ifname" != "ath1" ]; }; then
 					iw dev "$ifname" del 2>/dev/null || true
-					[ -z "$cur_mld" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
+					[ -z "$cur_mld" ] && [ -d "/sys/class/net/${ifname}" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
+					if [ -n "$cur_mld" ]; then
+						mld_torn_down=1
+						[ "$ifname" = "$prefix" ] && partner_reload_kind="ap" || partner_reload_kind="sta"
+					fi
 				fi
 			fi
 		fi
 	done
 
-	# Detach any leftover MLD master interfaces from bridges if MLO is no longer configured
+	# Tear down leftover AP MLD stack if AP MLO is no longer configured
 	if ! grep -q "^mld_mac_addr=" /var/run/hostapd-ath*.conf 2>/dev/null; then
-		local mld_pidf mld_dev
+		local mld_pidf
 		for mld_pidf in /var/run/hostapd-mld-*.pid; do
 			[ -f "$mld_pidf" ] || continue
 			local mpid=$(cat "$mld_pidf" 2>/dev/null)
 			[ -n "$mpid" ] && kill -9 "$mpid" 2>/dev/null || true
 			rm -f "$mld_pidf"
+			mld_torn_down=1
+			partner_reload_kind="ap"
 		done
-		for mld_dev in /sys/class/net/ap-mld* /sys/class/net/hostap_mld*; do
-			[ -d "$mld_dev" ] || continue
-			# Never invoke down/del on QSDK MLD netdev (causes kernel panic); nomaster is sufficient
-			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
-		done
+		local p_ap_mld=$(get_iface_mld_addr "$other_prefix")
+		if [ -n "$p_ap_mld" ]; then
+			stop_iface_daemons "$other_prefix" hostapd
+			ip link set "$other_prefix" down 2>/dev/null || true
+			iw dev "$other_prefix" del 2>/dev/null || true
+			mld_torn_down=1
+			partner_reload_kind="ap"
+		fi
+		cleanup_mld_masters "ap"
 	fi
 	if ! grep -q "^sta_mld_addr=" /var/run/wpa_supplicant-ath*.conf 2>/dev/null; then
-		local mld_dev
-		for mld_dev in /sys/class/net/sta-mld*; do
-			[ -d "$mld_dev" ] || continue
-			# Never invoke down/del on QSDK MLD netdev (causes kernel panic); nomaster is sufficient
-			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
-		done
+		local p_sta="${other_prefix}1"
+		local p_sta_mld=$(get_iface_mld_addr "$p_sta")
+		if [ -n "$p_sta_mld" ]; then
+			stop_iface_daemons "$p_sta" wpa
+			ip link set "$p_sta" down 2>/dev/null || true
+			iw dev "$p_sta" del 2>/dev/null || true
+			mld_torn_down=1
+			[ -z "$partner_reload_kind" ] && partner_reload_kind="sta"
+		fi
+		cleanup_mld_masters "sta"
+	fi
+
+	# Force fresh radio/DFS init if Q6 suspended after MLD VAP deletion
+	if [ "$mld_torn_down" -eq 1 ]; then
+		rm -f /var/run/mac80211-wifi0.init /var/run/mac80211-wifi1.init
+		init_radio_device "$dev"
 	fi
 
 	# Clean up orphaned wireless client network interfaces if their wifi-iface was deleted
@@ -979,8 +1151,32 @@ drv_mac80211_setup() {
 	# Process configured VAPs for this device
 	for_each_interface "ap sta adhoc mesh monitor" mac80211_setup_vif
 
+	# Detect whether partner radio needs reload to enter MLO alongside this radio
+	local want_partner_ap_mld want_partner_sta_mld
+	want_partner_ap_mld=$(sed -n 's/^mld_mac_addr=//p' "/var/run/hostapd-${other_prefix}.conf" 2>/dev/null | head -n 1 | tr 'A-Z' 'a-z')
+	if [ -n "$want_partner_ap_mld" ]; then
+		local cur_partner_ap_mld
+		cur_partner_ap_mld=$(get_iface_mld_addr "$other_prefix" | tr 'A-Z' 'a-z')
+		if [ "$cur_partner_ap_mld" != "$want_partner_ap_mld" ] || [ ! -S "/var/run/hostapd/${other_prefix}" ]; then
+			partner_reload_kind="${partner_reload_kind:-ap}"
+		fi
+	fi
+	want_partner_sta_mld=$(sed -n 's/^sta_mld_addr=//p' "/var/run/wpa_supplicant-${other_prefix}1.conf" 2>/dev/null | head -n 1 | tr 'A-Z' 'a-z')
+	if [ -n "$want_partner_sta_mld" ]; then
+		local cur_partner_sta_mld
+		cur_partner_sta_mld=$(get_iface_mld_addr "${other_prefix}1" | tr 'A-Z' 'a-z')
+		if [ "$cur_partner_sta_mld" != "$want_partner_sta_mld" ] || [ ! -S "/var/run/wpa_supplicant/${other_prefix}1" ]; then
+			partner_reload_kind="${partner_reload_kind:-sta}"
+		fi
+	fi
+
 	# Mark radio as up in netifd / ubus
 	wireless_set_up
+	lock -u "$MLD_LOCK"
+
+	if [ -n "$partner_reload_kind" ]; then
+		schedule_partner_reload "$other_dev" 0 "$partner_reload_kind"
+	fi
 
 	# Asynchronously synchronize 802.11k neighbor reports between bands (skip when MLO is active)
 	if ! grep -q "^mld_mac_addr=" /var/run/hostapd-ath0.conf 2>/dev/null; then
@@ -1006,13 +1202,18 @@ drv_mac80211_setup() {
 
 drv_mac80211_teardown() {
 	local dev="$1"
-	local prefix="ath0"
-	local wlandev="wifi0"
+	local prefix="ath0" other_prefix="ath1"
+	local wlandev="wifi0" other_dev="radio1"
 	if [ "$dev" = "radio1" ]; then
 		prefix="ath1"
+		other_prefix="ath0"
 		wlandev="wifi1"
+		other_dev="radio0"
 	fi
 	rm -f "/var/run/mac80211-${wlandev}.init"
+
+	mkdir -p /var/lock
+	lock "$MLD_LOCK"
 
 	local had_ap_mld=0 had_sta_mld=0
 	local mld_pidf
@@ -1040,34 +1241,54 @@ drv_mac80211_teardown() {
 			"/var/run/mld-link-${ifname}.env" "/var/run/mld-sta-${ifname}.env"
 
 		if [ -d "/sys/class/net/${ifname}" ]; then
-			ip link set "$ifname" nomaster 2>/dev/null || true
+			# Never run `ip link set nomaster` on an MLD-bound slave: let `iw dev del`
+			# invoke umac.ko's osif_mldev_link_delete_bond to release bonding/PPE LAG cleanly.
+			[ -z "$cur_mld" ] && ip link set "$ifname" nomaster 2>/dev/null || true
 			ip link set "$ifname" down 2>/dev/null || true
 			if [ -n "$cur_mld" ] || { [ "$ifname" != "ath0" ] && [ "$ifname" != "ath1" ]; }; then
 				iw dev "$ifname" del 2>/dev/null || true
-				[ -z "$cur_mld" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
+				[ -z "$cur_mld" ] && [ -d "/sys/class/net/${ifname}" ] && wlanconfig "$ifname" destroy 2>/dev/null || true
 			fi
 		fi
 	done
 
+	local partner_reload_kind=""
 	if [ "$had_ap_mld" -eq 1 ]; then
-		local mld_dev
-		for mld_dev in /sys/class/net/ap-mld* /sys/class/net/hostap_mld*; do
-			[ -d "$mld_dev" ] || continue
-			# Never invoke down/del on QSDK MLD netdev (causes kernel panic)
-			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
-		done
+		local p_ap_mld=$(get_iface_mld_addr "$other_prefix")
+		if [ "$(uci -q get wireless."${dev}".disabled)" = "1" ] && [ -n "$p_ap_mld" ]; then
+			stop_iface_daemons "$other_prefix" hostapd
+			ip link set "$other_prefix" down 2>/dev/null || true
+			iw dev "$other_prefix" del 2>/dev/null || true
+			partner_reload_kind="ap"
+		elif [ -d /sys/class/net/"$other_prefix" ]; then
+			partner_reload_kind="ap"
+		fi
+		cleanup_mld_masters "ap"
+		rm -f /var/run/mac80211-wifi0.init /var/run/mac80211-wifi1.init
 	fi
 	if [ "$had_sta_mld" -eq 1 ]; then
-		local mld_dev
-		for mld_dev in /sys/class/net/sta-mld*; do
-			[ -d "$mld_dev" ] || continue
-			# Never invoke down/del on QSDK MLD netdev (causes kernel panic)
-			ip link set "$(basename "$mld_dev")" nomaster 2>/dev/null || true
-		done
+		local p_sta="${other_prefix}1"
+		local p_sta_mld=$(get_iface_mld_addr "$p_sta")
+		if [ "$(uci -q get wireless."${dev}".disabled)" = "1" ] && [ -n "$p_sta_mld" ]; then
+			stop_iface_daemons "$p_sta" wpa
+			ip link set "$p_sta" down 2>/dev/null || true
+			iw dev "$p_sta" del 2>/dev/null || true
+			[ -z "$partner_reload_kind" ] && partner_reload_kind="sta"
+		elif [ -d /sys/class/net/"$p_sta" ]; then
+			[ -z "$partner_reload_kind" ] && partner_reload_kind="sta"
+		fi
+		cleanup_mld_masters "sta"
+		rm -f /var/run/mac80211-wifi0.init /var/run/mac80211-wifi1.init
 	fi
 
 	[ "$prefix" = "ath0" ] && rm -f "/var/run/hostapd-phy1.conf"
 	[ "$prefix" = "ath1" ] && rm -f "/var/run/hostapd-phy2.conf"
+
+	lock -u "$MLD_LOCK"
+
+	if [ -n "$partner_reload_kind" ]; then
+		schedule_partner_reload "$other_dev" 1 "$partner_reload_kind"
+	fi
 }
 
 add_driver mac80211

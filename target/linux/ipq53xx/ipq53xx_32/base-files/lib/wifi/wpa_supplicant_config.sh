@@ -29,7 +29,12 @@ generate_supplicant_conf() {
 	config_get ifname "$iface" ifname ""
 	local mld_ifname=""
 	if [ "$QC_MLD_ACTIVE" -eq 1 ]; then
-		mld_ifname="${ifname:-sta-mld0}"
+		case "$ifname" in
+			"")        mld_ifname="mld-sta0" ;;
+			sta*-mld*) mld_ifname="mld-${ifname%%-mld*}${ifname#*-mld}" ;;
+			mld*)      mld_ifname="$ifname" ;;
+			*)         mld_ifname="mld-${ifname}" ;;
+		esac
 		ifname=""
 	fi
 	[ -z "$ifname" ] && {

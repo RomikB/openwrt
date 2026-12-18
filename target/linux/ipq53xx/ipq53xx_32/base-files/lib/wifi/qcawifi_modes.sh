@@ -271,7 +271,7 @@ qcawifi_get_target_mode() {
 
 # Derive a deterministic locally-administered MLD MAC address from eth0/br-lan/wifi0
 # matching QSDK mld_macaddr convention (sets bit 1 of first octet).
-# For STA roles, bit 2 (0x04) is toggled so sta-mld* never collides with ap-mld*.
+# For STA roles, bit 2 (0x04) is toggled so mld-sta* never collides with mld-ap*.
 qcawifi_resolve_mld_mac() {
 	local explicit_mac="$1"
 	local role="${2:-ap}"
