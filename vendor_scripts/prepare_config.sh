@@ -29,18 +29,26 @@ enable TARGET_PER_DEVICE_ROOTFS
 case "$TARGET_MODEL" in
     rd16)
         enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16
-        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-singbox
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-singbox-ready
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-podkop
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-forkop
         ;;
     all)
         enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15
-        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-singbox
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-singbox-ready
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-podkop
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-forkop
         enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-dev
         enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16
-        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-singbox
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-singbox-ready
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-podkop
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd16-forkop
         ;;
     *)
         enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15
-        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-singbox
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-singbox-ready
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-podkop
+        enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-forkop
         enable TARGET_DEVICE_ipq53xx_ipq53xx_32_DEVICE_xiaomi-rd15-dev
         ;;
 esac
@@ -78,18 +86,15 @@ disable KERNEL_KEYS
 enable LUCI_LANG_ru
 
 # Modular packages to build as standalone .ipk without embedding into ROM (=m)
-# enable PACKAGE_forkop m
+enable PACKAGE_forkop m
 enable PACKAGE_iptables-mod-ipopt
 enable PACKAGE_iptables-nft m
 enable PACKAGE_kmod-ifb m
 enable PACKAGE_kmod-sched-cake m
 enable PACKAGE_librt m
-# enable PACKAGE_luci-app-forkop m
+enable PACKAGE_luci-app-forkop m
 enable PACKAGE_luci-app-podkop m
-enable PACKAGE_luci-app-ruantiblock m
 enable PACKAGE_podkop m
-enable PACKAGE_ruantiblock m
-enable PACKAGE_ruantiblock-mod-lua m
 
 # Busybox customization
 enable BUSYBOX_CUSTOM
@@ -168,10 +173,11 @@ disable SINGBOX_WITH_WIREGUARD
 
 # Exclude non-standard feeds from target distfeeds.conf (keep standard base, luci, packages, routing, telephony)
 disable FEED_vendor_feed
+disable FEED_packages_extra
 disable FEED_amneziawg
-# disable FEED_forkop
+disable FEED_forkop
 disable FEED_podkop
-disable FEED_ruantiblock
+disable FEED_podkop_engine
 disable FEED_zapret2
 
 # Wi-Fi configuration (use classic shell netifd driver for Qualcomm QSDK 12.5)

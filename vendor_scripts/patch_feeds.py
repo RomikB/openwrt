@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import os
+import re
 import sys
 import glob
+import shutil
 import subprocess
 
 def patch_zapret2_makefile(makefile_path):
@@ -24,56 +26,6 @@ def patch_zapret2_makefile(makefile_path):
         return True
     else:
         print(f"[patch_feeds] Warning: Target 'LUA_JIT?=1' not found in {makefile_path}")
-        return False
-
-def patch_ruantiblock_init(init_path):
-    if not os.path.isfile(init_path):
-        print(f"[patch_feeds] Note: {init_path} not found, skipping.")
-        return False
-
-    with open(init_path, 'r', encoding='utf-8') as f:
-        content = f.read()
-
-    if 'ls -d /tmp/dnsmasq.*.d' in content:
-        print(f"[patch_feeds] Already patched: {init_path}")
-        return True
-
-    old = 'if [ -d "${VAR_DIR}/dnsmasq.d" ]; then\n\t\tprintf "${VAR_DIR}/dnsmasq.d"\n\t\treturn 0\n\telse'
-    new = 'if [ -d "${VAR_DIR}/dnsmasq.d" ]; then\n\t\tprintf "${VAR_DIR}/dnsmasq.d"\n\t\treturn 0\n\tfi\n\t_first_instance_dir=$(ls -d /tmp/dnsmasq.*.d 2>/dev/null | head -n 1)\n\tif [ -n "$_first_instance_dir" ]; then\n\t\tprintf "$_first_instance_dir"\n\t\treturn 0\n\telse'
-
-    if old in content:
-        content = content.replace(old, new, 1)
-        with open(init_path, 'w', encoding='utf-8') as f:
-            f.write(content)
-        print(f"[patch_feeds] Successfully patched: {init_path} (fallback to /tmp/dnsmasq.*.d for OpenWrt 24)")
-        return True
-    else:
-        print(f"[patch_feeds] Warning: Target block not found in {init_path}")
-        return False
-
-def patch_ruantiblock_config_script(config_script_path):
-    if not os.path.isfile(config_script_path):
-        print(f"[patch_feeds] Note: {config_script_path} not found, skipping.")
-        return False
-
-    with open(config_script_path, 'r', encoding='utf-8') as f:
-        content = f.read()
-
-    if '_auto_dir=$(ls -d /tmp/dnsmasq.*.d' in content:
-        print(f"[patch_feeds] Already patched: {config_script_path}")
-        return True
-
-    target = 'network_get_subnet subnet_lan "lan"\nif [ -n "$subnet_lan" ]; then\n    FPROXY_PRIVATE_NETS="${subnet_lan} ${FPROXY_PRIVATE_NETS}"\nfi'
-    replacement = target + '\n\nif [ -z "$DNSMASQ_CONFDIR" ] || [ ! -d "$DNSMASQ_CONFDIR" ]; then\n    _auto_dir=$(ls -d /tmp/dnsmasq.*.d 2>/dev/null | head -n 1)\n    [ -n "$_auto_dir" ] && DNSMASQ_CONFDIR="$_auto_dir"\nfi\n'
-
-    if target in content:
-        content = content.replace(target, replacement, 1)
-        with open(config_script_path, 'w', encoding='utf-8') as f:
-            f.write(content)
-        print(f"[patch_feeds] Successfully patched: {config_script_path} (dynamic dnsmasq confdir fallback)")
-        return True
-    else:
-        print(f"[patch_feeds] Warning: Target block not found in {config_script_path}")
         return False
 
 def patch_podkop_makefile(makefile_path):
@@ -133,14 +85,6 @@ def main():
     zapret2_makefile = os.path.join(repo_root, "feeds/zapret2/zapret2/Makefile")
     patch_zapret2_makefile(zapret2_makefile)
 
-    # Patch feeds/ruantiblock init script (OpenWrt 24 procd dnsmasq dir fallback)
-    ruantiblock_init = os.path.join(repo_root, "feeds/ruantiblock/ruantiblock/files/etc/init.d/ruantiblock")
-    patch_ruantiblock_init(ruantiblock_init)
-
-    # Patch feeds/ruantiblock config_script (dynamic dnsmasq confdir fallback)
-    ruantiblock_config_script = os.path.join(repo_root, "feeds/ruantiblock/ruantiblock/files/usr/share/ruantiblock/config_script")
-    patch_ruantiblock_config_script(ruantiblock_config_script)
-
     # Patch feeds/podkop podkop Makefile (non-selecting sing-box dependency)
     podkop_makefile = os.path.join(repo_root, "feeds/podkop/podkop/Makefile")
     patch_podkop_makefile(podkop_makefile)
@@ -149,9 +93,21 @@ def main():
     luci_app_podkop_makefile = os.path.join(repo_root, "feeds/podkop/luci-app-podkop/Makefile")
     patch_luci_app_podkop_makefile(luci_app_podkop_makefile)
 
+    # Patch feeds/podkop Makefiles (set release tag version and PKG_PO_VERSION)
+    podkop_dir = os.path.join(repo_root, "feeds/podkop")
+    patch_podkop_makefiles(repo_root, podkop_dir)
+
+    # Prepare feeds/podkop_engine (generate version.mk and copy v1.14 patches)
+    podkop_engine_dir = os.path.join(repo_root, "feeds/podkop_engine")
+    prepare_podkop_engine(repo_root, podkop_engine_dir)
+
     # Patch feeds/forkop apply.uc (remove unsupported interval flags on concatenated sets for Linux 5.4)
-    forkop_apply_uc = os.path.join(repo_root, "feeds/forkop/forkop/files/usr/lib/nft/apply.uc")
+    forkop_dir = os.path.join(repo_root, "feeds/forkop")
+    forkop_apply_uc = os.path.join(forkop_dir, "forkop/files/usr/lib/nft/apply.uc")
     patch_forkop_apply_uc(forkop_apply_uc)
+
+    # Patch feeds/forkop Makefiles (set release tag version and replace +ip-tiny with +ip-full)
+    patch_forkop_makefiles(repo_root, forkop_dir)
 
     # Patch feeds/luci (backport upstream MLO compatibility PRs: #8893, #9354, #9232)
     luci_dir = os.path.join(repo_root, "feeds/luci")
@@ -159,6 +115,183 @@ def main():
     patch_luci_feed(luci_dir, luci_patches_dir)
 
     print("[patch_feeds] Feed patching complete.")
+
+def get_latest_semver_tag(feed_dir, repo_url):
+    semver_re = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+
+    def pick_latest(lines):
+        versions = []
+        for line in lines:
+            tag = line.strip()
+            m = semver_re.match(tag)
+            if m:
+                nums = tuple(int(x) for x in m.groups())
+                versions.append((nums, ".".join(str(x) for x in nums)))
+        if not versions:
+            return None
+        versions.sort()
+        return versions[-1][1]
+
+    res = subprocess.run(
+        ["git", "-C", feed_dir, "tag", "--list"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if res.returncode == 0:
+        ver = pick_latest(res.stdout.splitlines())
+        if ver:
+            return ver
+
+    res = subprocess.run(
+        ["git", "ls-remote", "--tags", "--refs", repo_url],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=15,
+    )
+    if res.returncode == 0:
+        tags = [line.rsplit("refs/tags/", 1)[-1] for line in res.stdout.splitlines() if "refs/tags/" in line]
+        ver = pick_latest(tags)
+        if ver:
+            return ver
+
+    return None
+
+def get_latest_forkop_version(feed_dir):
+    return get_latest_semver_tag(feed_dir, "https://github.com/ushan0v/forkop.git")
+
+def patch_podkop_makefiles(repo_root, feed_dir):
+    makefiles = [
+        os.path.join(feed_dir, "podkop/Makefile"),
+        os.path.join(feed_dir, "luci-app-podkop/Makefile"),
+    ]
+    if not all(os.path.isfile(p) for p in makefiles):
+        print(f"[patch_feeds] Note: podkop Makefiles not found in {feed_dir}, skipping.")
+        return False
+
+    version = get_latest_semver_tag(feed_dir, "https://github.com/itdoginfo/podkop.git")
+    if not version:
+        print("[patch_feeds] Warning: Could not determine latest podkop release tag (offline or no tags).")
+
+    changed = False
+    anchor = "PKG_VERSION := $(if $(PODKOP_VERSION),$(PODKOP_VERSION),0.$(shell date +%d%m%Y))"
+    ver_line_re = re.compile(r"^PODKOP_VERSION\?=.*$", re.MULTILINE)
+
+    for path in makefiles:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        orig = content
+
+        if version:
+            ver_line = f"PODKOP_VERSION?={version}"
+            if ver_line_re.search(content):
+                content = ver_line_re.sub(ver_line, content, count=1)
+            elif anchor in content:
+                content = content.replace(anchor, f"{ver_line}\n{anchor}", 1)
+            else:
+                print(f"[patch_feeds] Warning: Version anchor not found in {path}")
+
+        if path.endswith("luci-app-podkop/Makefile") and "PKG_PO_VERSION:=" not in content:
+            if "PKG_RELEASE:=1\n" in content:
+                content = content.replace(
+                    "PKG_RELEASE:=1\n",
+                    "PKG_RELEASE:=1\nPKG_PO_VERSION:=$(PKG_VERSION)\n",
+                    1,
+                )
+
+        if content != orig:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+            changed = True
+
+    index_path = os.path.join(repo_root, "feeds", "podkop.index")
+    index_needs_update = changed
+    if not index_needs_update and version and os.path.isfile(index_path):
+        with open(index_path, "r", encoding="utf-8", errors="replace") as f:
+            index_needs_update = f"Version: {version}-r1" not in f.read()
+
+    if index_needs_update:
+        scripts_feeds = os.path.join(repo_root, "scripts", "feeds")
+        res = subprocess.run(
+            [scripts_feeds, "update", "-i", "podkop"],
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode != 0:
+            print(f"[patch_feeds] Warning: Failed to re-index podkop: {res.stderr.strip()}")
+            return False
+        print(f"[patch_feeds] Patched podkop Makefiles (version={version or 'unchanged'}, PKG_PO_VERSION) and updated feed index")
+    else:
+        print(f"[patch_feeds] Already patched: podkop Makefiles (version={version or 'unchanged'}, PKG_PO_VERSION)")
+    return True
+
+def patch_forkop_makefiles(repo_root, feed_dir):
+    makefiles = [
+        os.path.join(feed_dir, "forkop/Makefile"),
+        os.path.join(feed_dir, "luci-app-forkop/Makefile"),
+    ]
+    if not all(os.path.isfile(p) for p in makefiles):
+        print(f"[patch_feeds] Note: forkop Makefiles not found in {feed_dir}, skipping.")
+        return False
+
+    version = get_latest_forkop_version(feed_dir)
+    if not version:
+        print("[patch_feeds] Warning: Could not determine latest forkop release tag (offline or no tags).")
+
+    changed = False
+    anchor = "FORKOP_SOURCE_VERSION:=$(or $(FORKOP_PACKAGE_VERSION),$(FORKOP_VERSION))"
+    ver_line_re = re.compile(r"^FORKOP_VERSION\?=.*$", re.MULTILINE)
+
+    for path in makefiles:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        orig = content
+
+        if version:
+            ver_line = f"FORKOP_VERSION?={version}"
+            if ver_line_re.search(content):
+                content = ver_line_re.sub(ver_line, content, count=1)
+            elif anchor in content:
+                content = content.replace(anchor, f"{ver_line}\n{anchor}", 1)
+            else:
+                print(f"[patch_feeds] Warning: Version anchor not found in {path}")
+
+        if path.endswith("forkop/Makefile"):
+            if "+ip-tiny " in content:
+                content = content.replace("+ip-tiny ", "+ip-full ", 1)
+            elif " ip " in content:
+                content = content.replace(" ip ", " +ip-full ", 1)
+
+        if content != orig:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+            changed = True
+
+    index_path = os.path.join(repo_root, "feeds", "forkop.index")
+    index_needs_update = changed
+    if not index_needs_update and version and os.path.isfile(index_path):
+        with open(index_path, "r", encoding="utf-8", errors="replace") as f:
+            index_needs_update = f"Version: {version}" not in f.read()
+
+    if index_needs_update:
+        scripts_feeds = os.path.join(repo_root, "scripts", "feeds")
+        res = subprocess.run(
+            [scripts_feeds, "update", "-i", "forkop"],
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode != 0:
+            print(f"[patch_feeds] Warning: Failed to re-index forkop: {res.stderr.strip()}")
+            return False
+        print(f"[patch_feeds] Patched forkop Makefiles (version={version or 'unchanged'}, dep=ip-full) and updated feed index")
+    else:
+        print(f"[patch_feeds] Already patched: forkop Makefiles (version={version or 'unchanged'}, dep=ip-full)")
+    return True
 
 def patch_forkop_apply_uc(apply_uc_path):
     if not os.path.isfile(apply_uc_path):
@@ -254,6 +387,97 @@ def apply_patch_file(target_dir, patch_path):
 
     print(f"[patch_feeds] Error: Failed to apply {patch_name} to {target_dir}: {res.stderr.strip()}")
     return False
+
+def prepare_podkop_engine(repo_root, feed_dir, line="1.14"):
+    """Generate version.mk and copy sing-box patches for podkop-engine feed."""
+    if not os.path.isdir(feed_dir):
+        print(f"[patch_feeds] Note: {feed_dir} not found, skipping.")
+        return False
+
+    versions_env = os.path.join(feed_dir, "versions.env")
+    pkg_dir = os.path.join(feed_dir, "openwrt", "podkop-engine")
+    src_patches_dir = os.path.join(feed_dir, "patches", f"v{line}")
+    if not os.path.isfile(versions_env) or not os.path.isdir(pkg_dir) or not os.path.isdir(src_patches_dir):
+        print(f"[patch_feeds] Warning: Missing podkop-engine files for v{line} in {feed_dir}")
+        return False
+
+    env_vars = {}
+    with open(versions_env, "r", encoding="utf-8") as f:
+        for raw_line in f:
+            s = raw_line.split("#", 1)[0].strip()
+            if "=" in s:
+                k, v = s.split("=", 1)
+                env_vars[k.strip()] = v.strip().strip('"').strip("'")
+
+    key = line.replace(".", "_")
+    sb_version = env_vars.get(f"SB_{key}_VERSION", "")
+    sb_hash = env_vars.get(f"SB_{key}_HASH", "")
+    sb_release = env_vars.get(f"SB_{key}_RELEASE", "")
+    if not (sb_version and sb_hash and sb_release):
+        print(f"[patch_feeds] Warning: Missing SB_{key}_* metadata in {versions_env}")
+        return False
+
+    changed = False
+    version_mk_path = os.path.join(pkg_dir, "version.mk")
+    version_mk_content = (
+        f"SB_VERSION:={sb_version}\n"
+        f"SB_HASH:={sb_hash}\n"
+        f"SB_RELEASE:={sb_release}\n"
+    )
+    old_version_mk = ""
+    if os.path.isfile(version_mk_path):
+        with open(version_mk_path, "r", encoding="utf-8") as f:
+            old_version_mk = f.read()
+    if old_version_mk != version_mk_content:
+        with open(version_mk_path, "w", encoding="utf-8") as f:
+            f.write(version_mk_content)
+        changed = True
+
+    dst_patches_dir = os.path.join(pkg_dir, "patches")
+    os.makedirs(dst_patches_dir, exist_ok=True)
+    src_patches = {
+        os.path.basename(p): p
+        for p in sorted(glob.glob(os.path.join(src_patches_dir, "*.patch")))
+    }
+    for existing in glob.glob(os.path.join(dst_patches_dir, "*.patch")):
+        if os.path.basename(existing) not in src_patches:
+            os.remove(existing)
+            changed = True
+    for name, src_path in src_patches.items():
+        dst_path = os.path.join(dst_patches_dir, name)
+        with open(src_path, "rb") as sf:
+            src_bytes = sf.read()
+        dst_bytes = b""
+        if os.path.isfile(dst_path):
+            with open(dst_path, "rb") as df:
+                dst_bytes = df.read()
+        if dst_bytes != src_bytes:
+            shutil.copy2(src_path, dst_path)
+            changed = True
+
+    index_path = os.path.join(repo_root, "feeds", "podkop_engine.index")
+    index_valid = False
+    if os.path.isfile(index_path):
+        with open(index_path, "r", encoding="utf-8", errors="replace") as f:
+            index_valid = "Source-Makefile: feeds/podkop_engine/openwrt/podkop-engine/Makefile" in f.read()
+
+    if changed or not index_valid:
+        scripts_feeds = os.path.join(repo_root, "scripts", "feeds")
+        res = subprocess.run(
+            [scripts_feeds, "update", "-i", "podkop_engine"],
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode != 0:
+            print(f"[patch_feeds] Warning: Failed to re-index podkop_engine: {res.stderr.strip()}")
+            return False
+        print(f"[patch_feeds] Prepared podkop-engine {sb_version}-r{sb_release} ({len(src_patches)} patches) and updated feed index")
+    else:
+        print(f"[patch_feeds] Already prepared: podkop-engine {sb_version}-r{sb_release}")
+    return True
+
 
 def patch_luci_feed(luci_dir, patches_dir):
     if not os.path.isdir(luci_dir):

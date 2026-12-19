@@ -9,7 +9,9 @@ DEFAULT_PACKAGES.router += -procd-ujail base-files-vendor
 
 DEFAULT_PACKAGES += \
 	kmod-bootconfig kmod-gpio-button-hotplug kmod-pwm-rgb \
-	kmod-nft-bridge \
+	kmod-nft-bridge kmod-nft-tproxy kmod-nft-socket kmod-nft-nat \
+	kmod-nft-queue kmod-nft-fib kmod-nf-conntrack-netlink \
+	kmod-tcp-bbr kmod-inet-diag kmod-netlink-diag kmod-tun kmod-amneziawg \
 	kmod-yt-921x-dsa \
 	kmod-qca-nss-ppe-lag-mgr kmod-qca-nss-ppe-pppoe-mgr qca-ssdk-shell \
 	block-mount ethtool ip-full nand-utils \

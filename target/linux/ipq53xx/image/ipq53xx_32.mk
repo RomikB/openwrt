@@ -3,13 +3,15 @@ QSDK_PACKAGES := uboot-envtools nvram-env
 SECURITY_PACKAGES := \
 	amneziawg-tools luci-proto-amneziawg \
 	zapret2 luci-app-zapret2
-SINGBOX_PACKAGES := \
-	sing-box \
-	coreutils-base64 bind-dig \
-	kmod-tcp-bbr \
-	kmod-nft-tproxy kmod-nft-socket kmod-nft-nat \
-	kmod-inet-diag kmod-netlink-diag kmod-tun \
+SINGBOX_READY_PACKAGES := \
+	ca-bundle coreutils-base64 bind-dig jq curl \
 	$(SECURITY_PACKAGES)
+PODKOP_PACKAGES := \
+	podkop-engine \
+	$(SINGBOX_READY_PACKAGES)
+FORKOP_PACKAGES := \
+	sing-box-forkop \
+	$(SINGBOX_READY_PACKAGES)
 DEV_PACKAGES := \
 	$(SECURITY_PACKAGES) \
 	rd15-dev-mode iperf3 htop tcpdump
@@ -85,12 +87,26 @@ define Device/xiaomi-rd15
 endef
 TARGET_DEVICES += xiaomi-rd15
 
-define Device/xiaomi-rd15-singbox
+define Device/xiaomi-rd15-singbox-ready
 	$(call Device/xiaomi-rd15)
-	DEVICE_TITLE := Xiaomi BE3600 (singbox)
-	DEVICE_PACKAGES += $(SINGBOX_PACKAGES)
+	DEVICE_TITLE := Xiaomi BE3600 (singbox-ready)
+	DEVICE_PACKAGES += $(SINGBOX_READY_PACKAGES)
 endef
-TARGET_DEVICES += xiaomi-rd15-singbox
+TARGET_DEVICES += xiaomi-rd15-singbox-ready
+
+define Device/xiaomi-rd15-podkop
+	$(call Device/xiaomi-rd15)
+	DEVICE_TITLE := Xiaomi BE3600 (podkop)
+	DEVICE_PACKAGES += $(PODKOP_PACKAGES)
+endef
+TARGET_DEVICES += xiaomi-rd15-podkop
+
+define Device/xiaomi-rd15-forkop
+	$(call Device/xiaomi-rd15)
+	DEVICE_TITLE := Xiaomi BE3600 (forkop)
+	DEVICE_PACKAGES += $(FORKOP_PACKAGES)
+endef
+TARGET_DEVICES += xiaomi-rd15-forkop
 
 define Device/xiaomi-rd15-dev
 	$(call Device/xiaomi-rd15)
@@ -116,9 +132,23 @@ define Device/xiaomi-rd16
 endef
 TARGET_DEVICES += xiaomi-rd16
 
-define Device/xiaomi-rd16-singbox
+define Device/xiaomi-rd16-singbox-ready
 	$(call Device/xiaomi-rd16)
-	DEVICE_TITLE := Xiaomi BE3600 RD16 (singbox)
-	DEVICE_PACKAGES += $(SINGBOX_PACKAGES)
+	DEVICE_TITLE := Xiaomi BE3600 RD16 (singbox-ready)
+	DEVICE_PACKAGES += $(SINGBOX_READY_PACKAGES)
 endef
-TARGET_DEVICES += xiaomi-rd16-singbox
+TARGET_DEVICES += xiaomi-rd16-singbox-ready
+
+define Device/xiaomi-rd16-podkop
+	$(call Device/xiaomi-rd16)
+	DEVICE_TITLE := Xiaomi BE3600 RD16 (podkop)
+	DEVICE_PACKAGES += $(PODKOP_PACKAGES)
+endef
+TARGET_DEVICES += xiaomi-rd16-podkop
+
+define Device/xiaomi-rd16-forkop
+	$(call Device/xiaomi-rd16)
+	DEVICE_TITLE := Xiaomi BE3600 RD16 (forkop)
+	DEVICE_PACKAGES += $(FORKOP_PACKAGES)
+endef
+TARGET_DEVICES += xiaomi-rd16-forkop
